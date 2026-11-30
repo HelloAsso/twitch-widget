@@ -271,35 +271,6 @@
     }
 }
 
-// Choix du thème (clair, sombre, automatique) dans l'en-tête
-.ha-theme-switch {
-    // Au-dessus des toasts, affichés juste sous l'en-tête
-    .dropdown-menu { --bs-dropdown-zindex: #{$zindex-toast + 1}; }
-
-    .dropdown-item {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        font-size: .875rem;
-
-        // Carré indicateur devant le choix actif
-        &::before {
-            content: "";
-            flex: 0 0 6px;
-            width: 6px;
-            height: 6px;
-        }
-
-        &.active,
-        &:active {
-            color: var(--ha-text-strong);
-            background: var(--ha-bg-alt);
-        }
-
-        &.active::before { background: #{$ha-vert}; }
-    }
-}
-
 // Lien de navigation : Diatype Medium 16, soulignement en fondu au survol
 .ha-nav-link {
     font-size: 1rem;
@@ -359,8 +330,9 @@
     // Ligne de crédits entre deux carrés 6 × 6
     &__credits {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 16px;
+        gap: 8px 16px;
         margin-top: 48px;
         color: var(--ha-text);
         font-size: .75rem;
@@ -373,8 +345,38 @@
             height: 6px;
             background: var(--ha-text-strong);
         }
+    }
 
-        span { flex: 1; }
+    // Ne se resserre pas : sur mobile, c'est le choix du thème qui passe à la ligne
+    &__copy { flex: 1 0 auto; }
+}
+
+// Choix du thème, discret, dans la ligne de crédits du pied de page
+.ha-theme-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    // Passe à droite, y compris quand la ligne de crédits revient à la ligne sur mobile
+    margin-left: auto;
+
+    button {
+        padding: 0;
+        border: 0;
+        background: none;
+        font: inherit;
+        color: var(--ha-text);
+        text-decoration: underline;
+        text-decoration-color: transparent;
+        text-underline-offset: 3px;
+        transition: text-decoration-color 150ms var(--ha-ease);
+
+        &:hover,
+        &:focus-visible { text-decoration-color: currentColor; }
+
+        &[aria-pressed="true"] {
+            color: var(--ha-text-strong);
+            text-decoration-color: currentColor;
+        }
     }
 }
 

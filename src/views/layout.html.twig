@@ -50,16 +50,6 @@
         </a>
 
         <div class="ha-header__nav ha-header__nav--end">
-          <div class="dropdown ha-theme-switch">
-            <button type="button" class="btn btn-secondary btn-sm dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
-              Thème
-            </button>
-            <ul class="dropdown-menu dropdown-menu-end">
-              <li><button type="button" class="dropdown-item" data-theme-value="light" aria-pressed="false">Clair</button></li>
-              <li><button type="button" class="dropdown-item" data-theme-value="dark" aria-pressed="false">Sombre</button></li>
-              <li><button type="button" class="dropdown-item" data-theme-value="auto" aria-pressed="false">Comme l'appareil</button></li>
-            </ul>
-          </div>
           {% if sessionUser %}
             <span class="ha-header__user">{{ sessionUser.email }}</span>
             <a href="/logout" class="btn btn-secondary btn-sm">Déconnexion</a>
@@ -89,7 +79,13 @@
           </div>
         </div>
         <p class="ha-footer__credits">
-          <span>© {{ "now"|date("Y") }} HelloAsso{% if appVersion %} · version <span title="{{ appVersion }}">{{ appVersion|slice(0, 7) }}</span>{% endif %}</span>
+          <span class="ha-footer__copy">© {{ "now"|date("Y") }} HelloAsso{% if appVersion %} · version <span title="{{ appVersion }}">{{ appVersion|slice(0, 7) }}</span>{% endif %}</span>
+          <span class="ha-theme-switch" role="group" aria-label="Thème d'affichage">
+            <span>Thème&nbsp;:</span>
+            <button type="button" data-theme-value="light" aria-pressed="false">Clair</button>
+            <button type="button" data-theme-value="dark" aria-pressed="false">Sombre</button>
+            <button type="button" data-theme-value="auto" aria-pressed="false" title="Comme l'appareil">Auto</button>
+          </span>
         </p>
       </div>
     </footer>
