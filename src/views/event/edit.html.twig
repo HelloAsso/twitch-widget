@@ -259,7 +259,7 @@
 							</div>
 
 							{# ── Prévisualisation ── #}
-							<div class="card-widget-preview ha-preview-frame mt-3">
+							<div class="card-widget-preview ha-preview-frame mt-3" data-bs-theme="light">
 								<div id="cardPreview" style="display:flex; max-width:720px; border-radius:16px; overflow:hidden; box-shadow:0 4px 24px rgba(0,0,0,0.10); background-color:{{ cardWidget.background_color }}; color:{{ cardWidget.text_color }};">
 									<div id="cardPreviewImage" style="flex:0 0 220px; min-height:280px; background-size:cover; background-position:center; {% if cardWidgetPictureUrl %}background-image:url('{{ cardWidgetPictureUrl }}');{% else %}background:#374151;{% endif %}"></div>
 									<div style="flex:1; padding:28px 32px; display:flex; flex-direction:column; justify-content:center; gap:14px;">

@@ -14,14 +14,26 @@ class HomeController
         private Messages $messages,
     ) {}
 
+    /**
+     * Page d'accueil et formulaire de connexion.
+     * Un utilisateur déjà connecté va directement à son tableau de bord.
+     */
     public function index(Request $request, Response $response): Response
     {
+        if (isset($_SESSION['user'])) {
+            return $this->redirectToDashboard($response);
+        }
+
         $messages = $this->messages->getMessages();
         return $this->view->render($response, 'index.html.twig', $messages);
     }
 
     public function register(Request $request, Response $response): Response
     {
+        if (isset($_SESSION['user'])) {
+            return $this->redirectToDashboard($response);
+        }
+
         $messages = $this->messages->getMessages();
         return $this->view->render($response, 'register.html.twig', $messages);
     }
@@ -39,5 +51,13 @@ class HomeController
         ];
 
         return $this->view->render($response, 'password-reset.html.twig', $data);
+    }
+
+    /**
+     * Les messages flash restent en session : le tableau de bord les affiche.
+     */
+    private function redirectToDashboard(Response $response): Response
+    {
+        return $response->withHeader('Location', '/admin')->withStatus(302);
     }
 }
