@@ -3,8 +3,13 @@
 {% block content %}
 	<section class="container ha-auth-page">
 		<div class="ha-auth-card">
-			<span class="ha-eyebrow">Espace associations</span>
 			<h2>Créer un compte</h2>
+				<div class="ha-notice ha-notice--compact">
+					<p>
+						<strong>Vous créez un compte HelloAsso Stream.</strong>
+						Il est distinct de votre compte HelloAsso : même si vous en avez déjà un, vous devez créer ce compte séparément.
+					</p>
+				</div>
 			<form action="/register" method="POST" id="registerForm" novalidate>
 				<div class="form-group">
 					<label for="email">Email</label>
