@@ -135,6 +135,56 @@ class WidgetControllerTest extends TestCase
         $this->assertEquals('widget/error.html.twig', $capturedTemplate);
     }
 
+    public function testUnknownWidgetIsLoggedAsWarningNotError(): void
+    {
+        $this->widgetRepository->method('selectAlertWidgetByGuid')->willReturn(null);
+        $this->view->method('render')->willReturnArgument(0);
+
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/widget-stream-alert/unknown');
+        $this->controller->widgetAlert($request, new Response(), ['id' => 'unknown-guid']);
+
+        $this->assertTrue($this->logHandler->hasWarning('Widget introuvable'));
+        $this->assertFalse($this->logHandler->hasErrorRecords());
+    }
+
+    public function testMissingWidgetIdIsLoggedAsWarningNotError(): void
+    {
+        $this->view->method('render')->willReturnArgument(0);
+
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/widget-stream-donation/');
+        $this->controller->widgetDonation($request, new Response(), ['id' => '']);
+
+        $this->assertTrue($this->logHandler->hasWarning('Widget introuvable'));
+        $this->assertFalse($this->logHandler->hasErrorRecords());
+    }
+
+    public function testUnknownStreamBehindAnExistingWidgetIsLoggedAsWarning(): void
+    {
+        $this->widgetRepository->method('selectAlertWidgetByGuid')->willReturn($this->buildAlertWidget('g'));
+        $this->streamRepository->method('selectByGuid')->willReturn(null);
+        $this->view->method('render')->willReturnArgument(0);
+
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/widget-stream-alert/g');
+        $this->controller->widgetAlert($request, new Response(), ['id' => 'g']);
+
+        $this->assertTrue($this->logHandler->hasWarning('Widget introuvable'));
+        $this->assertFalse($this->logHandler->hasErrorRecords());
+    }
+
+    public function testRealRenderFailureIsStillLoggedAsError(): void
+    {
+        $this->widgetRepository->method('selectAlertWidgetByGuid')
+            ->willThrowException(new \RuntimeException('base de données injoignable'));
+        $this->view->method('render')->willReturnArgument(0);
+
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/widget-stream-alert/g');
+        $this->controller->widgetAlert($request, new Response(), ['id' => 'g']);
+
+        $this->assertTrue($this->logHandler->hasError('Échec du rendu du widget'));
+        $record = $this->logHandler->getRecords()[0];
+        $this->assertInstanceOf(\RuntimeException::class, $record->context['exception']);
+    }
+
     public function testWidgetAlertRendersErrorWhenWidgetNotFound(): void
     {
         $this->widgetRepository->method('selectAlertWidgetByGuid')->willReturn(null);
