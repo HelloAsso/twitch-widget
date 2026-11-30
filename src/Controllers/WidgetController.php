@@ -2,7 +2,9 @@
 
 namespace App\Controllers;
 
+use App\Exceptions\WidgetNotFoundException;
 use App\Models\Stream;
+use App\Models\User;
 use App\Models\WidgetCard;
 use App\Repositories\EventRepository;
 use App\Repositories\FileManager;
@@ -21,6 +23,15 @@ use Slim\Views\Twig;
 class WidgetController
 {
     use RespondsWithJson;
+
+    /** Un stream est « en direct » si son widget de dons a été consulté il y a moins de 5 minutes (badge de l'admin). */
+    private const LIVE_WINDOW_SECONDS = 300;
+
+    /** Durée pendant laquelle un don simulé peut encore s'afficher sur un widget d'alerte déjà ouvert. */
+    private const TEST_ALERT_MAX_AGE_SECONDS = 120;
+
+    /** Longueur maximale du pseudo et du message d'un don simulé. */
+    private const TEST_DONATION_TEXT_MAX_LENGTH = 255;
 
     private int $cacheTtl;
 
@@ -79,14 +90,20 @@ class WidgetController
     {
         $id = $args['id'] ?? '';
         if (!$id) {
-            throw new Exception("$label ID manquant ou incorrect.");
+            throw new WidgetNotFoundException("$label ID manquant ou incorrect.");
         }
         return $id;
     }
 
     private function renderWidgetError(Response $response, string $message, Exception $e): Response
     {
-        $this->logger->error('Échec du rendu du widget', ['reason' => $message, 'exception' => $e]);
+        if ($e instanceof WidgetNotFoundException) {
+            // URL erronée (identifiant absent, inconnu ou widget supprimé) : pas une panne, donc pas une erreur
+            $this->logger->warning('Widget introuvable', ['reason' => $message, 'detail' => $e->getMessage()]);
+        } else {
+            $this->logger->error('Échec du rendu du widget', ['reason' => $message, 'exception' => $e]);
+        }
+
         return $this->view->render($response, 'widget/error.html.twig', [
             'message' => $message,
         ]);
@@ -240,16 +257,45 @@ class WidgetController
             ]];
         }
 
+        // Lue avant la mise à jour du cache. Un cache vidé (ex. date de début modifiée) garde cette date en base.
+        $lastConsultation = $cacheData['_cache_updated_at']
+            ?? $this->widgetRepository->selectStreamDonationWidgetLastConsultation($charityStream);
+
         $payments = $this->fetchStreamPaymentsAmount($charityStream, $cacheData);
 
         // Met aussi à jour le timestamp du cache quand rien n'a changé
         $this->widgetRepository->updateStreamDonationWidgetCacheData($charityStream->guid, $payments);
+
+        // Après la mise à jour seulement : si l'API échoue, le cache garde son ancienne date et chaque poll d'OBS
+        // repasserait le critère des 5 minutes
+        $this->logStreamWentLive($charityStream, $lastConsultation);
 
         return ['stream' => $charityStream, 'result' => [
             'amount' => $payments['amount'],
             'donations' => [],
             'continuation_token' => $payments['payments_continuation_token'],
         ]];
+    }
+
+    /**
+     * Log info « Stream en direct » quand un stream devient actif : son widget de dons est consulté alors que
+     * la dernière consultation remonte à plus de 5 minutes (ou n'a jamais eu lieu). C'est le critère du badge
+     * « En direct » de l'admin (colonne Activité). Un seul log par passage en direct, pas un par appel d'OBS.
+     *
+     * @param ?string $lastConsultation cache_updated_at du widget de dons avant cette consultation
+     */
+    private function logStreamWentLive(Stream $stream, ?string $lastConsultation): void
+    {
+        if (WidgetRepository::isRecent($lastConsultation, self::LIVE_WINDOW_SECONDS)) {
+            return;
+        }
+
+        $this->logger->info('Stream en direct', [
+            'stream_guid' => $stream->guid,
+            'organization_slug' => $stream->organization_slug,
+            'form_slug' => $stream->form_slug,
+            'last_activity' => $lastConsultation,
+        ]);
     }
 
     // ── Event donation: shared logic ─────────────────────────────
@@ -392,7 +438,7 @@ class WidgetController
 
             $donationGoalWidget = $this->widgetRepository->selectDonationWidgetByGuid(null, $eventGuid);
             if (!$donationGoalWidget) {
-                throw new Exception("Aucun widget trouvé pour le Event ID fourni.");
+                throw new WidgetNotFoundException("Aucun widget trouvé pour le Event ID fourni.");
             }
 
             try {
@@ -446,6 +492,49 @@ class WidgetController
 
     // ── Stream Alert ─────────────────────────────────────────────
 
+    /**
+     * Dons simulés (mode test) à afficher par une instance du widget d'alerte.
+     *
+     * Chaque instance (onglet, source OBS) renvoie dans `after` le `cursor` reçu au fetch précédent :
+     * elle reçoit une fois chaque don simulé depuis, sans gêner les autres instances.
+     * Sans curseur (premier fetch), elle reçoit seulement le curseur courant,
+     * pour ne pas rejouer les dons simulés avant son ouverture.
+     */
+    private function fetchTestAlertDonations(Stream $stream, ?int $afterId): array
+    {
+        $result = [
+            'amount' => 0,
+            'donations' => [],
+            'continuation_token' => '',
+            'cursor' => $afterId,
+        ];
+
+        try {
+            if ($afterId === null) {
+                $result['cursor'] = $this->widgetRepository->selectLastTestAlertDonationId($stream->guid);
+                return $result;
+            }
+
+            $donations = $this->widgetRepository->selectTestAlertDonations(
+                $stream->guid,
+                $afterId,
+                self::TEST_ALERT_MAX_AGE_SECONDS
+            );
+            foreach ($donations as $donation) {
+                $result['cursor'] = max($result['cursor'], (int) $donation['id']);
+            }
+            $result['donations'] = $donations;
+        } catch (Exception $e) {
+            // Table absente (migration non jouée) ou erreur SQL : pas d'alerte simulée, le widget continue de tourner
+            $this->logger->warning('Dons simulés indisponibles pour le widget d\'alerte', [
+                'stream_guid' => $stream->guid,
+                'exception' => $e,
+            ]);
+        }
+
+        return $result;
+    }
+
     public function widgetAlert(Request $request, Response $response, array $args): Response
     {
         try {
@@ -453,12 +542,12 @@ class WidgetController
 
             $alertBoxWidget = $this->widgetRepository->selectAlertWidgetByGuid($charityStreamId);
             if (!$alertBoxWidget) {
-                throw new Exception("Aucun widget trouvé pour le Charity Stream ID fourni.");
+                throw new WidgetNotFoundException("Aucun widget trouvé pour le Charity Stream ID fourni.");
             }
 
             $charityStream = $this->streamRepository->selectByGuid($charityStreamId);
             if (!$charityStream) {
-                throw new Exception("Charity Stream non trouvé.");
+                throw new WidgetNotFoundException("Charity Stream non trouvé.");
             }
 
             // En mode test, on ne fait pas d'appel API pour l'init
@@ -517,13 +606,10 @@ class WidgetController
             return $this->jsonError($response, 'Charity Stream non trouvé.', 404);
         }
 
-        // En mode test, retourner un résultat vide (les alertes sont simulées via l'endpoint dédié)
+        // En mode test, retourner les dons simulés (via l'endpoint dédié) pas encore affichés par ce widget
         if ($charityStream->is_test_mode) {
-            return $this->jsonResponse($response, [
-                'amount' => 0,
-                'donations' => [],
-                'continuation_token' => '',
-            ]);
+            $after = filter_var($request->getQueryParams()['after'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+            return $this->jsonResponse($response, $this->fetchTestAlertDonations($charityStream, $after === false ? null : $after));
         }
 
         $cacheData = $this->widgetRepository->selectAlertWidgetCacheData($charityStream)
@@ -579,7 +665,7 @@ class WidgetController
 
             $donationGoalWidget = $this->widgetRepository->selectDonationWidgetByGuid($streamGuid, null);
             if (!$donationGoalWidget) {
-                throw new Exception("Aucun widget trouvé pour le Charity Stream ID fourni.");
+                throw new WidgetNotFoundException("Aucun widget trouvé pour le Charity Stream ID fourni.");
             }
 
             try {
@@ -646,7 +732,7 @@ class WidgetController
 
             $cardWidget = $this->widgetRepository->selectCardWidgetByGuid($streamGuid, null);
             if (!$cardWidget) {
-                throw new Exception("Aucun widget card trouvé pour le Charity Stream ID fourni.");
+                throw new WidgetNotFoundException("Aucun widget card trouvé pour le Charity Stream ID fourni.");
             }
 
             try {
@@ -725,7 +811,7 @@ class WidgetController
 
             $cardWidget = $this->widgetRepository->selectCardWidgetByGuid(null, $eventGuid);
             if (!$cardWidget) {
-                throw new Exception("Aucun widget card trouvé pour le Event ID fourni.");
+                throw new WidgetNotFoundException("Aucun widget card trouvé pour le Event ID fourni.");
             }
 
             try {
@@ -792,7 +878,9 @@ class WidgetController
             return $this->jsonError($response, 'Stream ID manquant.', 400);
         }
 
-        $charityStream = $this->streamRepository->selectByGuid($streamGuid);
+        // Seuls les admins du stream peuvent simuler un don : il s'affiche sur leur widget d'alerte
+        $user = $request->getAttribute('user');
+        $charityStream = $user instanceof User ? $this->streamRepository->selectByUserAndGuid($user, $streamGuid) : null;
         if (!$charityStream) {
             return $this->jsonError($response, 'Stream non trouvé.', 404);
         }
@@ -806,8 +894,11 @@ class WidgetController
             $body = json_decode((string) $request->getBody(), true) ?? [];
         }
         $amount = (int) ($body['amount'] ?? 1000);
-        $pseudo = $body['pseudo'] ?? 'Testeur';
-        $message = $body['message'] ?? 'Don de test';
+        if ($amount <= 0) {
+            return $this->jsonError($response, 'Le montant doit être supérieur à 0.', 400);
+        }
+        $pseudo = $this->testDonationText($body['pseudo'] ?? null, 'Testeur');
+        $message = $this->testDonationText($body['message'] ?? null, 'Don de test');
 
         $newAmount = (int) $charityStream->test_amount + $amount;
         $this->streamRepository->update($charityStream, ['test_amount' => $newAmount]);
@@ -821,6 +912,18 @@ class WidgetController
             ]]);
         }
 
+        // Met le don en attente pour le widget d'alerte, qui le récupère à son prochain fetch
+        $alertQueued = true;
+        try {
+            $this->widgetRepository->insertTestAlertDonation($charityStream->guid, $pseudo, $message, $amount);
+        } catch (Exception $e) {
+            $alertQueued = false;
+            $this->logger->error('Alerte simulée non enregistrée', [
+                'stream_guid' => $charityStream->guid,
+                'exception' => $e,
+            ]);
+        }
+
         return $this->jsonResponse($response, [
             'amount' => $newAmount,
             'donation' => [
@@ -828,7 +931,20 @@ class WidgetController
                 'message' => $message,
                 'amount' => $amount,
             ],
+            'alertQueued' => $alertQueued,
         ]);
+    }
+
+    /**
+     * Pseudo ou message d'un don simulé : texte tronqué à la taille de la colonne, valeur par défaut si absent.
+     */
+    private function testDonationText(mixed $value, string $default): string
+    {
+        if (!is_scalar($value)) {
+            return $default;
+        }
+
+        return mb_substr(trim((string) $value), 0, self::TEST_DONATION_TEXT_MAX_LENGTH);
     }
 
     public function simulateEventDonation(Request $request, Response $response, array $args): Response

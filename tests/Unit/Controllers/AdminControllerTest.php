@@ -20,6 +20,7 @@ use App\Repositories\UserRepository;
 use App\Repositories\WidgetRepository;
 use App\Services\ApiWrapper;
 use App\Services\Mailer;
+use Monolog\Level;
 use Monolog\Logger;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -429,6 +430,42 @@ class AdminControllerTest extends TestCase
         $this->assertSame('/admin/stream/guid-live/live', $result->getHeaderLine('Location'));
     }
 
+    public function testStartLiveLogsAnApiFailureAsError(): void
+    {
+        $this->streamRepository->method('selectByUserAndGuid')->willReturn($this->liveStream(null));
+        $this->apiWrapper->method('getAllOrders')->willThrowException(new \Exception('timeout'));
+        $this->logger->expects($this->once())->method('log')
+            ->with(Level::Error, $this->stringContains('démarrage du live'), $this->callback(
+                fn (array $context) => $context['stream_guid'] === 'guid-live' && $context['exception'] instanceof \Exception
+            ));
+
+        $this->controller->startLive($this->liveRequest('POST', '/admin/stream/guid-live/live/start'), new Response(), ['id' => 'guid-live']);
+    }
+
+    public function testStartLiveLogsAnExpiredTokenAsWarningNotError(): void
+    {
+        $this->streamRepository->method('selectByUserAndGuid')->willReturn($this->liveStream(null));
+        $this->apiWrapper->method('getAllOrders')->willThrowException(new \Exception('Votre token d\'accès est expiré', 401));
+        $this->logger->expects($this->once())->method('log')
+            ->with(Level::Warning, $this->stringContains('démarrage du live'), $this->anything());
+
+        $this->controller->startLive($this->liveRequest('POST', '/admin/stream/guid-live/live/start'), new Response(), ['id' => 'guid-live']);
+    }
+
+    public function testStartLiveLogsAMissingCursorAsError(): void
+    {
+        $this->streamRepository->method('selectByUserAndGuid')->willReturn($this->liveStream(null));
+        $this->apiWrapper->method('getAllOrders')->willReturn([
+            'amount' => 500,
+            'donations' => [['pseudo' => 'Old', 'message' => '', 'amount' => 500]],
+            'continuation_token' => null,
+        ]);
+        $this->logger->expects($this->once())->method('error')
+            ->with($this->stringContains('aucun curseur'), ['stream_guid' => 'guid-live']);
+
+        $this->controller->startLive($this->liveRequest('POST', '/admin/stream/guid-live/live/start'), new Response(), ['id' => 'guid-live']);
+    }
+
     public function testStartLiveShowsTokenErrorMessageWhenOrganizationTokenExpired(): void
     {
         $this->streamRepository->method('selectByUserAndGuid')->willReturn($this->liveStream(null));
@@ -641,6 +678,21 @@ class AdminControllerTest extends TestCase
 
         $this->assertSame(200, $result->getStatusCode());
         $this->assertCount(1, $this->decode($result));
+    }
+
+    public function testLiveFetchLogsAnApiFailureAsWarningNotError(): void
+    {
+        $this->streamRepository->method('selectByUserAndGuid')->willReturn($this->liveStream());
+        $this->streamRepository->method('claimLiveRefresh')->willReturn(true);
+        $this->apiWrapper->method('getAllOrders')->willThrowException(new \Exception('timeout'));
+        $this->donationHistoryRepository->method('selectSince')->willReturn([]);
+        $this->logger->expects($this->once())->method('warning')
+            ->with($this->stringContains('rafraîchissement du live'), $this->callback(
+                fn (array $context) => $context['stream_guid'] === 'guid-live' && $context['exception'] instanceof \Exception
+            ));
+        $this->logger->expects($this->never())->method('error');
+
+        $this->controller->liveFetch($this->liveRequest('GET', '/x'), new Response(), ['id' => 'guid-live']);
     }
 
     // =====================================================================

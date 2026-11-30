@@ -269,10 +269,24 @@ La variable `LOG_OUTPUT` choisit la sortie :
 | `LOG_OUTPUT` | Sortie | Usage |
 |-|-|-|
 | `file` (défaut) | fichiers `logs/<APP_ENV>/<canal>.log`, rotation sur 7 jours | développement local |
-| `errorlog` | une ligne JSON par log via `error_log()` | Clever Cloud, où le disque est éphémère |
+| `syslog` | un message syslog JSON par log (facility `local0`, ident `DD_SERVICE`) | Clever Cloud, où le disque est éphémère |
+| `errorlog` | une ligne JSON par log via `error_log()` | ancienne sortie Clever Cloud, à éviter (voir ci-dessous) |
 
-En sortie `errorlog`, chaque ligne suit les attributs standards de Datadog : `date`, `status` (niveau en texte), `message`, `logger.name`, `service`, `env`, `version`, puis `error.kind` / `error.message` / `error.stack` quand une exception est passée dans le contexte (`['exception' => $e]`), et le reste dans `context`.
+Clever Cloud collecte tout ce qui passe par syslog (Apache en `local7`, crond en `cron`, les déploiements en `daemon` / `user`) et le transmet au drain Datadog.
+En sortie `syslog`, chaque log devient donc un événement Datadog, avec le JSON seul comme message.
+
+En sortie `errorlog`, sous PHP-FPM, Apache regroupe tous les messages `error_log()` d'une même requête sur une seule ligne (`PHP message: {…}; PHP message: {…}`) : le pipeline n'en extrait que le premier, les suivants sont perdus.
+Par exemple, quand un token est rafraîchi pendant la requête qui fait passer un stream en direct, seul « Rafraîchissement du token » arrive dans Datadog, sans « Stream en direct ».
+
+En sorties `syslog` et `errorlog`, chaque ligne suit les attributs standards de Datadog : `date`, `status` (niveau en texte), `message`, `logger.name`, `service`, `env`, `version`, puis `error.kind` / `error.message` / `error.stack` quand une exception est passée dans le contexte (`['exception' => $e]`), et le reste dans `context`.
 Les tags se déduisent de l'environnement : `service` = `DD_SERVICE` (défaut `twitch-widget`), `env` = `DD_ENV` sinon `APP_ENV`, `version` = `DD_VERSION` sinon `APP_VERSION` (le commit déployé).
+
+Les niveaux suivent une règle simple : `error` et `critical` sont réservés aux vraies pannes, celles qui doivent alerter (exception inattendue, échec d'envoi d'email, API HelloAsso en erreur, cron planté).
+Ce qui vient d'un visiteur ou d'une dépendance qui se dégrade sans casser le service reste un `warning` : URL de widget erronée (« Widget introuvable »), token expiré (401 sur `/fetch` ou au démarrage d'un live), appel API en échec mais widget rendu avec son cache.
+Les erreurs HTTP du client (404, 405, 403…) ne sont pas loggées du tout (`App\Handlers\HttpErrorHandler`) : un robot qui se trompe d'URL ou de méthode n'est pas un événement.
+
+En sortie `syslog`, la ligne arrive intacte : le formateur garde accents et guillemets, et ne la borne qu'à 8 000 octets (`LOG_MAX_LINE`).
+Les deux paragraphes suivants ne concernent que la sortie `errorlog`.
 
 Sous PHP-FPM, le runtime Clever Cloud coupe les messages d'`error_log()` vers 1 Ko (constaté : coupure à ~1 045 caractères), ce qui rendrait le JSON invalide.
 Le formateur ramène donc chaque ligne à 1 000 octets (`LOG_MAX_LINE`, `0` pour désactiver ; aucune limite en CLI, donc pour le cron) en raccourcissant d'abord la pile, puis le message, puis `extra` et `context`.
@@ -283,7 +297,7 @@ Le formateur n'émet donc que de l'ASCII imprimable, sans guillemet ni antislash
 **Brancher une app Clever Cloud sur Datadog** (site EU), une fois par app :
 
 ```bash
-clever env set LOG_OUTPUT errorlog --alias sandbox   # ou --alias prod
+clever env set LOG_OUTPUT syslog --alias sandbox     # ou --alias prod
 clever env set DD_ENV sandbox --alias sandbox        # prod pour --alias prod
 
 # La clé API Datadog va dans l'URL du drain : la lire depuis une variable, ne jamais la commiter
@@ -292,16 +306,17 @@ clever drain create datadog \
   --alias sandbox
 ```
 
-Vérifier ensuite avec `clever logs --alias sandbox` : chaque log y apparaît sur une ligne `… AH01071: Got error 'PHP message: {"date":…}'` (web, enveloppe d'Apache) ou `(bas) CMDOUT ({"date":…})` (cron, enveloppe de crond). Puis, dans Datadog, chercher `service:twitch-widget env:sandbox`.
+Vérifier ensuite avec `clever logs --alias sandbox` : chaque log y apparaît sur sa propre ligne `{"date":…}`. En sortie `errorlog`, on voit à la place `… AH01071: Got error 'PHP message: {"date":…}'` (web, enveloppe d'Apache) ou `(bas) CMDOUT ({"date":…})` (cron, enveloppe de crond) ; les erreurs PHP natives (fatales, warnings) passent toujours par Apache. Puis, dans Datadog, chercher `service:twitch-widget env:sandbox`.
 
 **Côté Datadog, une seule fois pour toute l'org.** Les index de l'org sont tous filtrés par service : un log qui ne correspond à aucun index est ingéré puis jeté (on ne le voit que dans la métrique `datadog.estimated_usage.logs.ingested_events`, avec `datadog_index:N/A`). Il faut donc :
 
 1. un **index** `twitch-widget` : filtre `service:twitch-widget`, 7 jours de rétention, 10 000 événements par jour (créé) ;
-2. un **pipeline** `twitch-widget (Clever Cloud)`, qui demande la permission `logs_write_pipelines`. La définition complète est dans [docs/datadog/pipeline-twitch-widget.json](docs/datadog/pipeline-twitch-widget.json) : à importer par l'API (`POST /api/v1/logs/config/pipelines` sur `api.datadoghq.eu`) ou à recréer à la main (Logs → Configuration → Pipelines). Il contient un parseur Grok, puis des remappers `date`, `status` et `message`. Les deux règles Grok, qui extraient le JSON de l'enveloppe :
+2. un **pipeline** `Log HA Stream`, qui demande la permission `logs_write_pipelines`. La définition complète est dans [docs/datadog/pipeline-twitch-widget.json](docs/datadog/pipeline-twitch-widget.json) : à importer par l'API (`POST /api/v1/logs/config/pipelines` sur `api.datadoghq.eu`) ou à recréer à la main (Logs → Configuration → Pipelines). Il contient un parseur Grok, puis des remappers `date`, `status` et `message`. Les règles Grok qui extraient le JSON (enveloppe Apache, enveloppe crond, puis message syslog brut) :
 
 ```text
 php_web \[%{data:apache.timestamp}\] \[proxy_fcgi:error\] %{data:apache.context} AH01071: Got error 'PHP message: %{data::json}'%{data:apache.suffix}
 php_cron \(%{notSpace:cron.user}\) CMDOUT \(%{data::json}\)
+php_syslog %{data::json}
 ```
 
 Tant que le pipeline n'existe pas, les logs sont visibles mais en texte brut, et **tous les logs web ressortent en `status:error`** : Clever Cloud classe en `err` tout ce qui passe par `error_log()`. Ne pas créer de monitor sur le statut avant. Une fois le pipeline en place, `@logger.name`, `@error.kind`, `@context.*` et le vrai `status` sont exploitables.

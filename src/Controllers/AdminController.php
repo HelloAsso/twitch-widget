@@ -18,6 +18,7 @@ use App\Services\HelloAssoLinks;
 use App\Services\ApiWrapper;
 use App\Services\Mailer;
 use Exception;
+use Monolog\Level;
 use Monolog\Logger;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -707,7 +708,11 @@ class AdminController
                     $charityStream->form_type ?? 'Donation',
                 );
             } catch (Exception $e) {
-                error_log('[LiveStart] Erreur API pour stream ' . $charityStream->guid . ' : ' . $e->getMessage());
+                // Un 401 (token de l'association expiré) est attendu et déjà expliqué à l'utilisateur
+                $this->logger->log($e->getCode() === 401 ? Level::Warning : Level::Error, 'Échec du démarrage du live : appel API HelloAsso', [
+                    'stream_guid' => $charityStream->guid,
+                    'exception' => $e,
+                ]);
                 // Sans curseur, le premier poll relirait tout l'historique du formulaire : on ne démarre pas
                 $reason = $e->getCode() === 401 ? $e->getMessage() : 'HelloAsso ne répond pas, réessaie dans un instant.';
                 $this->messages->addMessage('error', 'Impossible de démarrer le live : ' . $reason);
@@ -716,7 +721,9 @@ class AdminController
 
             $continuationToken = $result['continuation_token'];
             if ($continuationToken === null && !empty($result['donations'])) {
-                error_log('[LiveStart] Aucun curseur renvoyé par l\'API pour stream ' . $charityStream->guid);
+                $this->logger->error('Échec du démarrage du live : aucun curseur renvoyé par l\'API HelloAsso', [
+                    'stream_guid' => $charityStream->guid,
+                ]);
                 $this->messages->addMessage('error', 'Impossible de démarrer le live : réponse inattendue de HelloAsso, réessaie dans un instant.');
                 return $this->redirectToRoute($request, $response, 'app_stream_live', ["id" => $charityStream->guid]);
             }
@@ -792,7 +799,10 @@ class AdminController
                 }
             } catch (Exception $e) {
                 // On sert quand même ce qui est déjà en base, le prochain rafraîchissement réessaiera
-                error_log('[LiveFetch] Erreur API pour stream ' . $charityStream->guid . ' : ' . $e->getMessage());
+                $this->logger->warning('Erreur API au rafraîchissement du live, historique servi depuis la base', [
+                    'stream_guid' => $charityStream->guid,
+                    'exception' => $e,
+                ]);
             }
         }
 
