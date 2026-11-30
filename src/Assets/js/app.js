@@ -44,13 +44,18 @@ document.querySelectorAll('[data-theme-value]').forEach(item => {
     });
 });
 
-darkQuery.addEventListener('change', () => {
-    if (storedTheme() === 'auto') {
-        applyTheme('auto');
-    }
-});
+// Back-office uniquement : les widgets (widget.html.twig) chargent aussi ce fichier, mais doivent
+// rester transparents. Un data-bs-theme="dark" y passerait la page en color-scheme: dark, et le
+// navigateur peint alors un fond opaque (noir) derrière l'iframe sur le site qui l'intègre.
+if (document.body.classList.contains('ha-app')) {
+    darkQuery.addEventListener('change', () => {
+        if (storedTheme() === 'auto') {
+            applyTheme('auto');
+        }
+    });
 
-applyTheme(storedTheme());
+    applyTheme(storedTheme());
+}
 
 
 const tooltipTriggerList = document.querySelectorAll('[data-bs-toggle="tooltip"]');
