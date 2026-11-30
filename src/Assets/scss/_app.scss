@@ -781,6 +781,13 @@
         }
 
         &__intro h1 { font-size: 3.625rem; }
+
+        // Une colonne : le formulaire de connexion passe avant la présentation
+        &__grid > .ha-auth-card { order: -1; }
+    }
+
+    @media (max-width: 575.98px) {
+        padding: 32px 0 48px;
     }
 }
 
