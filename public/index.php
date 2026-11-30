@@ -9,6 +9,7 @@ use App\Controllers\LoginController;
 use App\Controllers\AdminController;
 use App\Controllers\WidgetController;
 use App\Logging\LoggerFactory;
+use App\Handlers\HttpErrorHandler;
 use App\Middlewares\AuthAdminMiddleware;
 use App\Middlewares\AuthApiMiddleware;
 use App\Middlewares\AuthMiddleware;
@@ -189,7 +190,13 @@ if ($_SERVER['LOGLEVEL'] == 'DEBUG') {
     $errorMiddleware = $app->addErrorMiddleware(false, true, true, $container->get(Logger::class));
 }
 
-// Ne pas logger les erreurs 404 (bots, scanners, etc.)
+// Les erreurs HTTP du client (404, 405, 403...) ne sont pas loggées : bots, scanners, URL erronée.
+// Seules les vraies pannes (5xx, exceptions non gérées) le sont, avec leur pile d'appels.
+$errorMiddleware->setDefaultErrorHandler(
+    new HttpErrorHandler($app->getCallableResolver(), $app->getResponseFactory(), $container->get(Logger::class))
+);
+
+// Un 404 renvoie en plus une réponse vide, sans page d'erreur
 $errorMiddleware->setErrorHandler(
     \Slim\Exception\HttpNotFoundException::class,
     function (\Psr\Http\Message\ServerRequestInterface $request, \Throwable $exception, bool $displayErrorDetails) use ($app) {

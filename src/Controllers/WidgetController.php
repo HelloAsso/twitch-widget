@@ -2,6 +2,7 @@
 
 namespace App\Controllers;
 
+use App\Exceptions\WidgetNotFoundException;
 use App\Models\Stream;
 use App\Models\WidgetCard;
 use App\Repositories\EventRepository;
@@ -82,14 +83,20 @@ class WidgetController
     {
         $id = $args['id'] ?? '';
         if (!$id) {
-            throw new Exception("$label ID manquant ou incorrect.");
+            throw new WidgetNotFoundException("$label ID manquant ou incorrect.");
         }
         return $id;
     }
 
     private function renderWidgetError(Response $response, string $message, Exception $e): Response
     {
-        $this->logger->error('Échec du rendu du widget', ['reason' => $message, 'exception' => $e]);
+        if ($e instanceof WidgetNotFoundException) {
+            // URL erronée (identifiant absent, inconnu ou widget supprimé) : pas une panne, donc pas une erreur
+            $this->logger->warning('Widget introuvable', ['reason' => $message, 'detail' => $e->getMessage()]);
+        } else {
+            $this->logger->error('Échec du rendu du widget', ['reason' => $message, 'exception' => $e]);
+        }
+
         return $this->view->render($response, 'widget/error.html.twig', [
             'message' => $message,
         ]);
@@ -424,7 +431,7 @@ class WidgetController
 
             $donationGoalWidget = $this->widgetRepository->selectDonationWidgetByGuid(null, $eventGuid);
             if (!$donationGoalWidget) {
-                throw new Exception("Aucun widget trouvé pour le Event ID fourni.");
+                throw new WidgetNotFoundException("Aucun widget trouvé pour le Event ID fourni.");
             }
 
             try {
@@ -485,12 +492,12 @@ class WidgetController
 
             $alertBoxWidget = $this->widgetRepository->selectAlertWidgetByGuid($charityStreamId);
             if (!$alertBoxWidget) {
-                throw new Exception("Aucun widget trouvé pour le Charity Stream ID fourni.");
+                throw new WidgetNotFoundException("Aucun widget trouvé pour le Charity Stream ID fourni.");
             }
 
             $charityStream = $this->streamRepository->selectByGuid($charityStreamId);
             if (!$charityStream) {
-                throw new Exception("Charity Stream non trouvé.");
+                throw new WidgetNotFoundException("Charity Stream non trouvé.");
             }
 
             // En mode test, on ne fait pas d'appel API pour l'init
@@ -611,7 +618,7 @@ class WidgetController
 
             $donationGoalWidget = $this->widgetRepository->selectDonationWidgetByGuid($streamGuid, null);
             if (!$donationGoalWidget) {
-                throw new Exception("Aucun widget trouvé pour le Charity Stream ID fourni.");
+                throw new WidgetNotFoundException("Aucun widget trouvé pour le Charity Stream ID fourni.");
             }
 
             try {
@@ -678,7 +685,7 @@ class WidgetController
 
             $cardWidget = $this->widgetRepository->selectCardWidgetByGuid($streamGuid, null);
             if (!$cardWidget) {
-                throw new Exception("Aucun widget card trouvé pour le Charity Stream ID fourni.");
+                throw new WidgetNotFoundException("Aucun widget card trouvé pour le Charity Stream ID fourni.");
             }
 
             try {
@@ -757,7 +764,7 @@ class WidgetController
 
             $cardWidget = $this->widgetRepository->selectCardWidgetByGuid(null, $eventGuid);
             if (!$cardWidget) {
-                throw new Exception("Aucun widget card trouvé pour le Event ID fourni.");
+                throw new WidgetNotFoundException("Aucun widget card trouvé pour le Event ID fourni.");
             }
 
             try {

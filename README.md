@@ -281,6 +281,10 @@ Par exemple, quand un token est rafraîchi pendant la requête qui fait passer u
 En sorties `syslog` et `errorlog`, chaque ligne suit les attributs standards de Datadog : `date`, `status` (niveau en texte), `message`, `logger.name`, `service`, `env`, `version`, puis `error.kind` / `error.message` / `error.stack` quand une exception est passée dans le contexte (`['exception' => $e]`), et le reste dans `context`.
 Les tags se déduisent de l'environnement : `service` = `DD_SERVICE` (défaut `twitch-widget`), `env` = `DD_ENV` sinon `APP_ENV`, `version` = `DD_VERSION` sinon `APP_VERSION` (le commit déployé).
 
+Les niveaux suivent une règle simple : `error` et `critical` sont réservés aux vraies pannes, celles qui doivent alerter (exception inattendue, échec d'envoi d'email, API HelloAsso en erreur, cron planté).
+Ce qui vient d'un visiteur ou d'une dépendance qui se dégrade sans casser le service reste un `warning` : URL de widget erronée (« Widget introuvable »), token expiré (401 sur `/fetch` ou au démarrage d'un live), appel API en échec mais widget rendu avec son cache.
+Les erreurs HTTP du client (404, 405, 403…) ne sont pas loggées du tout (`App\Handlers\HttpErrorHandler`) : un robot qui se trompe d'URL ou de méthode n'est pas un événement.
+
 En sortie `syslog`, la ligne arrive intacte : le formateur garde accents et guillemets, et ne la borne qu'à 8 000 octets (`LOG_MAX_LINE`).
 Les deux paragraphes suivants ne concernent que la sortie `errorlog`.
 
