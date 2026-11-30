@@ -2,6 +2,7 @@
     "name": "helloasso/twitch-widget",
     "require": {
         "php": "^8.3",
+        "ext-gd": "*",
         "d4h/pkce": "^1.0",
         "guzzlehttp/guzzle": "^7.9",
         "league/mime-type-detection": "^1.16",

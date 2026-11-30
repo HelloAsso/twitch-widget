@@ -77,6 +77,14 @@ Tous les 10 secondes, les widgets appellent leur endpoint de fetch. Depuis l'ajo
 | `GET /widget-stream-card/{id}/fetch` | `cardStream.js` |
 | `GET /widget-event-card/{id}/fetch` | `cardEvent.js` |
 
+### Image du compteur (emails)
+
+`GET /widget-stream-card/{id}/image.png` et `GET /widget-event-card/{id}/image.png` renvoient le compteur en PNG pour les emails (`WidgetController::widgetStreamCardImage` / `widgetEventCardImage`, dessin dans `CounterImageRenderer`). L'objectif actif est résolu comme pour les endpoints ci-dessus ; **sans objectif défini, `goal` vaut 0 et l'image n'a pas de jauge** (les endpoints `/fetch` renvoient 1 dans ce cas).
+
+L'image est mise en cache sur disque `WIDGET_CACHE_TTL` secondes (`CounterImageCache`, dossier temporaire du système), consulté avant toute lecture en base : un email envoyé à plusieurs milliers de personnes provoque une rafale d'ouvertures. La réponse porte `Cache-Control: public, max-age=<WIDGET_CACHE_TTL>`. En cas d'erreur de l'API, l'image affiche le dernier montant en cache (ou aucun chiffre s'il n'y en a pas) : jamais d'erreur HTTP côté lecteur du mail, sauf 404 (stream ou événement inconnu) et 500 (échec du dessin).
+
+Le dessin utilise GD avec FreeType et les polices DejaVu Sans de `resources/fonts/` (licence libre, jointe). GD ne lit pas le woff2 : les polices de la charte HelloAsso ne peuvent pas servir ici.
+
 ---
 
 ## Interface d'administration
