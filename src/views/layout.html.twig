@@ -4,6 +4,17 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}HelloAsso Stream{% endblock %}</title>
+      <script>
+        // Thème appliqué avant le rendu (pas de flash) : choix enregistré, sinon celui de l'appareil. Voir app.js.
+        (function () {
+          var theme = null;
+          try { theme = localStorage.getItem('ha-theme'); } catch (e) {}
+          if (theme !== 'light' && theme !== 'dark') {
+            theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          }
+          document.documentElement.setAttribute('data-bs-theme', theme);
+        })();
+      </script>
       <link rel="preload" href="/fonts/ABCDiatypeRounded-500.woff2" as="font" type="font/woff2" crossorigin>
       <link rel="preload" href="/fonts/ITCFranklinGothic-700-v2.woff2" as="font" type="font/woff2" crossorigin>
       {% if appCss %}
@@ -33,7 +44,8 @@
         </nav>
 
         <a class="ha-header__brand" href="{{ sessionUser ? '/admin' : '/' }}" aria-label="HelloAsso Stream, accueil">
-          <img src="{{ wordmarkUrl }}" alt="HelloAsso" width="124" height="27">
+          <img class="ha-wordmark--on-light" src="{{ wordmarkUrl }}" alt="HelloAsso" width="124" height="27">
+          <img class="ha-wordmark--on-dark" src="{{ wordmarkOnDarkUrl }}" alt="HelloAsso" width="124" height="27">
           <span class="ha-header__product">Stream</span>
         </a>
 
@@ -67,7 +79,13 @@
           </div>
         </div>
         <p class="ha-footer__credits">
-          <span>© {{ "now"|date("Y") }} HelloAsso{% if appVersion %} · version <span title="{{ appVersion }}">{{ appVersion|slice(0, 7) }}</span>{% endif %}</span>
+          <span class="ha-footer__copy">© {{ "now"|date("Y") }} HelloAsso{% if appVersion %} · version <span title="{{ appVersion }}">{{ appVersion|slice(0, 7) }}</span>{% endif %}</span>
+          <span class="ha-theme-switch" role="group" aria-label="Thème d'affichage">
+            <span>Thème&nbsp;:</span>
+            <button type="button" data-theme-value="light" aria-pressed="false">Clair</button>
+            <button type="button" data-theme-value="dark" aria-pressed="false">Sombre</button>
+            <button type="button" data-theme-value="auto" aria-pressed="false" title="Comme l'appareil">Auto</button>
+          </span>
         </p>
       </div>
     </footer>

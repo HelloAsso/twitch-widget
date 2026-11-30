@@ -18,6 +18,9 @@ final class HelloAssoLinks
     /** Wordmark officiel (SVG noir) servi par le CDN HelloAsso. */
     public const WORDMARK_SVG = 'https://cdn.helloasso.com/images/charte/HelloAsso-dark.svg';
 
+    /** Wordmark officiel blanc (charte), pour le thème sombre du back-office. */
+    public const WORDMARK_ON_DARK_SVG = '/img/helloasso-wordmark-blanc.svg';
+
     /**
      * @return array<string, string> variables globales Twig
      */
@@ -28,6 +31,7 @@ final class HelloAssoLinks
             'helloassoAccountUrl' => self::ACCOUNT,
             'legalNoticeUrl' => self::LEGAL_NOTICE,
             'wordmarkUrl' => self::WORDMARK_SVG,
+            'wordmarkOnDarkUrl' => self::WORDMARK_ON_DARK_SVG,
         ];
     }
 }
