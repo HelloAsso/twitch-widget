@@ -22,6 +22,9 @@ class WidgetController
 {
     use RespondsWithJson;
 
+    /** Un stream est « en direct » si son widget de dons a été consulté il y a moins de 5 minutes (badge de l'admin). */
+    private const LIVE_WINDOW_SECONDS = 300;
+
     private int $cacheTtl;
 
     public function __construct(
@@ -240,6 +243,8 @@ class WidgetController
             ]];
         }
 
+        $this->logStreamWentLive($charityStream, $cacheData);
+
         $payments = $this->fetchStreamPaymentsAmount($charityStream, $cacheData);
 
         // Met aussi à jour le timestamp du cache quand rien n'a changé
@@ -250,6 +255,26 @@ class WidgetController
             'donations' => [],
             'continuation_token' => $payments['payments_continuation_token'],
         ]];
+    }
+
+    /**
+     * Log info « Stream en direct » quand un stream devient actif : son widget de dons est consulté alors que
+     * la dernière consultation remonte à plus de 5 minutes (ou n'a jamais eu lieu). C'est le critère du badge
+     * « En direct » de l'admin (colonne Activité). Un seul log par passage en direct, pas un par appel d'OBS.
+     */
+    private function logStreamWentLive(Stream $stream, array $cacheData): void
+    {
+        $lastActivity = $cacheData['_cache_updated_at'] ?? null;
+        if ($lastActivity !== null && time() - (new \DateTime($lastActivity))->getTimestamp() < self::LIVE_WINDOW_SECONDS) {
+            return;
+        }
+
+        $this->logger->info('Stream en direct', [
+            'stream_guid' => $stream->guid,
+            'organization_slug' => $stream->organization_slug,
+            'form_slug' => $stream->form_slug,
+            'last_activity' => $lastActivity,
+        ]);
     }
 
     // ── Event donation: shared logic ─────────────────────────────
