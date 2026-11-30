@@ -796,6 +796,12 @@
     p { margin: 0; }
 
     a { color: $ha-noir; font-weight: 700; }
+
+    &--compact {
+        padding: 16px;
+        gap: 8px;
+        font-size: 0.9375rem;
+    }
 }
 
 // Carte d'authentification (connexion, inscription…)
