@@ -78,7 +78,7 @@ $box-shadow-lg: 0 8px 14px rgba(0, 0, 0, .08);
 
 $border-color: $ha-gris-clair;
 $input-border-color: $ha-gris;
-$input-color: $ha-noir;
+$input-color: var(--ha-text-strong);
 $input-placeholder-color: $ha-gris;
 $component-active-bg: $ha-vert;
 $focus-ring-color: rgba($ha-vert, .35);
@@ -92,13 +92,47 @@ $btn-padding-x: 1rem;
 $btn-padding-y-sm: .375rem;
 $btn-padding-x-sm: .75rem;
 
-$table-color: $ha-noir;
-$table-border-color: $ha-gris-clair;
-$table-hover-bg: $ha-gris-tres-clair;
+$table-color: var(--ha-text-strong);
+$table-border-color: var(--ha-border);
+$table-hover-bg: var(--ha-bg-alt);
 
-$modal-content-border-color: $ha-gris-clair;
+$modal-content-bg: var(--ha-surface-raised);
+$modal-content-border-color: var(--ha-border);
 $modal-backdrop-opacity: .6;
-$toast-border-color: $ha-gris-clair;
+$toast-border-color: var(--ha-border);
 
-$tooltip-bg: $ha-noir;
-$tooltip-color: $ha-blanc;
+$dropdown-bg: var(--ha-surface-raised);
+$dropdown-border-color: var(--ha-border);
+$dropdown-link-color: var(--ha-text-strong);
+$dropdown-link-hover-color: var(--ha-text-strong);
+$dropdown-link-hover-bg: var(--ha-bg-alt);
+
+// Infobulle en négatif du fond : noire en clair, blanche en sombre
+$tooltip-bg: var(--ha-text-strong);
+$tooltip-color: var(--ha-bg);
+
+// ── Mode sombre (html[data-bs-theme="dark"]) ──
+// Les neutres de la charte s'inversent : fond Noir, titres Blanc, texte Gris clair,
+// bordures Gris foncé. Seule teinte ajoutée : le Noir relevé (30 % de Gris foncé dans
+// le Noir) pour les surfaces en surcouche (modales, menus, toasts) et les fonds alternés.
+$ha-noir-releve: mix($ha-gris-fonce, $ha-noir, 30%); // #1F2021
+
+$body-bg-dark: $ha-noir;
+$body-color-dark: $ha-gris-clair;
+$body-emphasis-color-dark: $ha-blanc;
+$body-secondary-color-dark: $ha-gris-clair;
+$body-secondary-bg-dark: $ha-noir-releve;
+$body-tertiary-bg-dark: $ha-noir-releve;
+$headings-color-dark: $ha-blanc;
+$border-color-dark: $ha-gris-fonce;
+
+$link-color-dark: $ha-blanc;
+$link-hover-color-dark: $ha-blanc;
+
+$form-valid-color-dark: $ha-vert;
+$form-valid-border-color-dark: $ha-vert;
+$form-invalid-color-dark: $ha-rose;
+$form-invalid-border-color-dark: $ha-rose;
+
+$accordion-icon-color-dark: $ha-blanc;
+$accordion-icon-active-color-dark: $ha-blanc;

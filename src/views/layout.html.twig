@@ -4,6 +4,17 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}HelloAsso Stream{% endblock %}</title>
+      <script>
+        // Thème appliqué avant le rendu (pas de flash) : choix enregistré, sinon celui de l'appareil. Voir app.js.
+        (function () {
+          var theme = null;
+          try { theme = localStorage.getItem('ha-theme'); } catch (e) {}
+          if (theme !== 'light' && theme !== 'dark') {
+            theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          }
+          document.documentElement.setAttribute('data-bs-theme', theme);
+        })();
+      </script>
       <link rel="preload" href="/fonts/ABCDiatypeRounded-500.woff2" as="font" type="font/woff2" crossorigin>
       <link rel="preload" href="/fonts/ITCFranklinGothic-700-v2.woff2" as="font" type="font/woff2" crossorigin>
       {% if appCss %}
@@ -33,11 +44,22 @@
         </nav>
 
         <a class="ha-header__brand" href="{{ sessionUser ? '/admin' : '/' }}" aria-label="HelloAsso Stream, accueil">
-          <img src="{{ wordmarkUrl }}" alt="HelloAsso" width="124" height="27">
+          <img class="ha-wordmark--on-light" src="{{ wordmarkUrl }}" alt="HelloAsso" width="124" height="27">
+          <img class="ha-wordmark--on-dark" src="{{ wordmarkOnDarkUrl }}" alt="HelloAsso" width="124" height="27">
           <span class="ha-header__product">Stream</span>
         </a>
 
         <div class="ha-header__nav ha-header__nav--end">
+          <div class="dropdown ha-theme-switch">
+            <button type="button" class="btn btn-secondary btn-sm dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+              Thème
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><button type="button" class="dropdown-item" data-theme-value="light" aria-pressed="false">Clair</button></li>
+              <li><button type="button" class="dropdown-item" data-theme-value="dark" aria-pressed="false">Sombre</button></li>
+              <li><button type="button" class="dropdown-item" data-theme-value="auto" aria-pressed="false">Comme l'appareil</button></li>
+            </ul>
+          </div>
           {% if sessionUser %}
             <span class="ha-header__user">{{ sessionUser.email }}</span>
             <a href="/logout" class="btn btn-secondary btn-sm">Déconnexion</a>

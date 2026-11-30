@@ -64,12 +64,57 @@
     --ha-ease: cubic-bezier(.2, .7, .2, 1);
 }
 
+// ── Jetons sémantiques par mode (data-bs-theme sur <html>, voir layout.html.twig) ──
+// Les règles du back-office utilisent ces jetons plutôt que les couleurs brutes.
+// En sombre, chaque grand aplat clair passe sur sa teinte foncée partenaire de la charte :
+// Lila → Prune (texte Lila), Vanille → Cuir (texte Vanille), Rose → Prune (texte Rose).
+// Les petits tags (badges, numéros d'étape) gardent leur pastel dans les deux thèmes :
+// ils voisinent avec le Vert, et Vert × Prune / Vert × Cuir sont des paires interdites.
+:root,
+[data-bs-theme="light"] {
+    --ha-bg: #{$ha-blanc};
+    --ha-bg-alt: #{$ha-gris-tres-clair};
+    --ha-surface-raised: #{$ha-blanc};
+    --ha-text-strong: #{$ha-noir};
+    --ha-text: #{$ha-gris-fonce};
+    --ha-border: #{$ha-gris-clair};
+    --ha-border-strong: #{$ha-gris};
+    --ha-border-disabled: #EBEBEC;
+    --ha-danger-text: #{$ha-prune};
+    --ha-tag-neutral-bg: #{$ha-gris-tres-clair};
+    --ha-lila-bg: #{$ha-lila};
+    --ha-lila-fg: #{$ha-noir};
+    --ha-vanille-bg: #{$ha-vanille};
+    --ha-vanille-fg: #{$ha-noir};
+    --ha-rose-bg: #{$ha-rose};
+    --ha-rose-fg: #{$ha-noir};
+}
+
+[data-bs-theme="dark"] {
+    --ha-bg: #{$ha-noir};
+    --ha-bg-alt: #{$ha-noir-releve};
+    --ha-surface-raised: #{$ha-noir-releve};
+    --ha-text-strong: #{$ha-blanc};
+    --ha-text: #{$ha-gris-clair};
+    --ha-border: #{$ha-gris-fonce};
+    --ha-border-strong: #{$ha-gris};
+    --ha-border-disabled: #{mix($ha-gris-fonce, $ha-noir, 50%)};
+    --ha-danger-text: #{$ha-rose};
+    --ha-tag-neutral-bg: #{$ha-gris-fonce};
+    --ha-lila-bg: #{$ha-prune};
+    --ha-lila-fg: #{$ha-lila};
+    --ha-vanille-bg: #{$ha-cuir};
+    --ha-vanille-fg: #{$ha-vanille};
+    --ha-rose-bg: #{$ha-prune};
+    --ha-rose-fg: #{$ha-rose};
+}
+
 // ── Structure de page ──
 .ha-app {
     min-height: 100vh;
     display: flex;
     flex-direction: column;
-    background: $ha-blanc;
+    background: var(--ha-bg);
 }
 
 .ha-main {
@@ -120,7 +165,7 @@
     font-size: 1rem;
     line-height: 1.2;
     text-transform: uppercase;
-    color: $ha-noir;
+    color: var(--ha-text-strong);
 
     &::before {
         content: "";
@@ -134,13 +179,13 @@
 .ha-lead {
     font-size: 1.25rem;
     line-height: 1.3;
-    color: $ha-gris-fonce;
+    color: var(--ha-text);
 }
 
 // ── En-tête ──
 .ha-header {
-    background: $ha-blanc;
-    border-bottom: 1px solid $ha-gris-clair;
+    background: var(--ha-bg);
+    border-bottom: 1px solid var(--ha-border);
 
     &__inner {
         display: grid;
@@ -165,13 +210,21 @@
         display: inline-flex;
         align-items: center;
         gap: 12px;
-        color: $ha-noir;
+        color: var(--ha-text-strong);
         text-decoration: none;
 
         img {
             display: block;
             width: 124px;
             height: auto;
+        }
+
+        // Wordmark noir sur fond clair, blanc sur fond noir (fichiers officiels de la charte)
+        .ha-wordmark--on-dark { display: none; }
+
+        [data-bs-theme="dark"] & {
+            .ha-wordmark--on-light { display: none; }
+            .ha-wordmark--on-dark { display: block; }
         }
     }
 
@@ -181,12 +234,12 @@
         line-height: 1;
         text-transform: uppercase;
         padding-left: 12px;
-        border-left: 1px solid $ha-noir;
+        border-left: 1px solid var(--ha-text-strong);
     }
 
     &__user {
         font-size: .875rem;
-        color: $ha-gris-fonce;
+        color: var(--ha-text);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -218,11 +271,40 @@
     }
 }
 
+// Choix du thème (clair, sombre, automatique) dans l'en-tête
+.ha-theme-switch {
+    // Au-dessus des toasts, affichés juste sous l'en-tête
+    .dropdown-menu { --bs-dropdown-zindex: #{$zindex-toast + 1}; }
+
+    .dropdown-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: .875rem;
+
+        // Carré indicateur devant le choix actif
+        &::before {
+            content: "";
+            flex: 0 0 6px;
+            width: 6px;
+            height: 6px;
+        }
+
+        &.active,
+        &:active {
+            color: var(--ha-text-strong);
+            background: var(--ha-bg-alt);
+        }
+
+        &.active::before { background: #{$ha-vert}; }
+    }
+}
+
 // Lien de navigation : Diatype Medium 16, soulignement en fondu au survol
 .ha-nav-link {
     font-size: 1rem;
     font-weight: 500;
-    color: $ha-noir;
+    color: var(--ha-text-strong);
     text-decoration: underline;
     text-decoration-color: transparent;
     text-underline-offset: 4px;
@@ -230,7 +312,7 @@
 
     &:hover,
     &:focus-visible {
-        color: $ha-noir;
+        color: var(--ha-text-strong);
         text-decoration-color: currentColor;
     }
 }
@@ -238,7 +320,7 @@
 // ── Pied de page ──
 .ha-footer {
     flex-shrink: 0;
-    background: $ha-gris-tres-clair;
+    background: var(--ha-bg-alt);
     padding: 48px 0 32px;
     font-size: .875rem;
     line-height: 1.4;
@@ -256,7 +338,7 @@
         font-size: 1rem;
         line-height: 1.2;
         text-transform: uppercase;
-        color: $ha-noir;
+        color: var(--ha-text-strong);
         margin-bottom: 12px;
     }
 
@@ -270,7 +352,7 @@
     }
 
     a {
-        color: $ha-noir;
+        color: var(--ha-text-strong);
         font-weight: 400;
     }
 
@@ -280,7 +362,7 @@
         align-items: center;
         gap: 16px;
         margin-top: 48px;
-        color: $ha-gris-fonce;
+        color: var(--ha-text);
         font-size: .75rem;
 
         &::before,
@@ -289,7 +371,7 @@
             flex: 0 0 6px;
             width: 6px;
             height: 6px;
-            background: $ha-noir;
+            background: var(--ha-text-strong);
         }
 
         span { flex: 1; }
@@ -348,26 +430,26 @@
     .btn-outline-success,
     .btn-info,
     .btn-light {
-        --bs-btn-color: #{$ha-noir};
-        --bs-btn-bg: #{$ha-blanc};
-        --bs-btn-border-color: #{$ha-gris-clair};
-        --bs-btn-hover-color: #{$ha-noir};
-        --bs-btn-hover-bg: #{$ha-blanc};
-        --bs-btn-hover-border-color: #{$ha-noir};
-        --bs-btn-active-color: #{$ha-noir};
-        --bs-btn-active-bg: #{$ha-gris-tres-clair};
-        --bs-btn-active-border-color: #{$ha-noir};
+        --bs-btn-color: var(--ha-text-strong);
+        --bs-btn-bg: var(--ha-bg);
+        --bs-btn-border-color: var(--ha-border);
+        --bs-btn-hover-color: var(--ha-text-strong);
+        --bs-btn-hover-bg: var(--ha-bg);
+        --bs-btn-hover-border-color: var(--ha-text-strong);
+        --bs-btn-active-color: var(--ha-text-strong);
+        --bs-btn-active-bg: var(--ha-bg-alt);
+        --bs-btn-active-border-color: var(--ha-text-strong);
         --bs-btn-disabled-color: #{$ha-gris};
-        --bs-btn-disabled-bg: #{$ha-blanc};
-        --bs-btn-disabled-border-color: #EBEBEC;
+        --bs-btn-disabled-bg: var(--ha-bg);
+        --bs-btn-disabled-border-color: var(--ha-border-disabled);
         --bs-btn-disabled-opacity: 1;
     }
 
     // Action destructive : texte Prune, bordure gris clair
     .btn-outline-danger {
-        --bs-btn-color: #{$ha-prune};
-        --bs-btn-bg: #{$ha-blanc};
-        --bs-btn-border-color: #{$ha-gris-clair};
+        --bs-btn-color: var(--ha-danger-text);
+        --bs-btn-bg: var(--ha-bg);
+        --bs-btn-border-color: var(--ha-border);
         --bs-btn-hover-color: #{$ha-blanc};
         --bs-btn-hover-bg: #{$ha-prune};
         --bs-btn-hover-border-color: #{$ha-prune};
@@ -397,8 +479,8 @@
 
     // Tertiaire : texte seul + flèche
     .btn-link {
-        --bs-btn-color: #{$ha-noir};
-        --bs-btn-hover-color: #{$ha-noir};
+        --bs-btn-color: var(--ha-text-strong);
+        --bs-btn-hover-color: var(--ha-text-strong);
         --bs-btn-padding-x: 0;
         text-decoration: underline;
         text-decoration-color: transparent;
@@ -418,14 +500,14 @@
 .ha-app {
     .form-label,
     .form-check-label {
-        color: $ha-noir;
+        color: var(--ha-text-strong);
         font-weight: 500;
     }
 
     .form-label.fw-semibold { font-weight: 700 !important; }
 
     .form-text {
-        color: $ha-gris-fonce;
+        color: var(--ha-text);
         font-size: .875rem;
     }
 
@@ -446,8 +528,8 @@
     }
 
     .input-group-text {
-        background: $ha-gris-tres-clair;
-        color: $ha-gris-fonce;
+        background: var(--ha-bg-alt);
+        color: var(--ha-text);
         border-color: $ha-gris;
     }
 
@@ -462,8 +544,8 @@
 // ── Cartes et sections ──
 .ha-app {
     .card {
-        --bs-card-border-color: #{$ha-gris-clair};
-        --bs-card-cap-bg: #{$ha-blanc};
+        --bs-card-border-color: var(--ha-border);
+        --bs-card-cap-bg: transparent;
         --bs-card-spacer-y: 24px;
         --bs-card-spacer-x: 24px;
         --bs-card-cap-padding-y: 16px;
@@ -471,7 +553,7 @@
     }
 
     .card-header {
-        border-bottom-color: $ha-gris-clair;
+        border-bottom-color: var(--ha-border);
     }
 
     // Titre de section dans une carte : eyebrow Franklin avec carré
@@ -488,18 +570,18 @@
             flex: 0 0 6px;
             width: 6px;
             height: 6px;
-            background: $ha-noir;
+            background: var(--ha-text-strong);
         }
     }
 
     .accordion {
-        --bs-accordion-border-color: #{$ha-gris-clair};
+        --bs-accordion-border-color: var(--ha-border);
         --bs-accordion-btn-padding-y: 20px;
         --bs-accordion-btn-padding-x: 24px;
         --bs-accordion-body-padding-y: 24px;
         --bs-accordion-body-padding-x: 24px;
-        --bs-accordion-active-bg: #{$ha-gris-tres-clair};
-        --bs-accordion-active-color: #{$ha-noir};
+        --bs-accordion-active-bg: var(--ha-bg-alt);
+        --bs-accordion-active-color: var(--ha-text-strong);
         --bs-accordion-btn-focus-box-shadow: 0 0 0 .25rem #{rgba($ha-vert, .35)};
     }
 
@@ -508,7 +590,7 @@
         font-size: 1.25rem;
         line-height: 1.1;
         text-transform: uppercase;
-        color: $ha-noir;
+        color: var(--ha-text-strong);
         gap: 8px;
 
         &::before {
@@ -516,7 +598,7 @@
             flex: 0 0 6px;
             width: 6px;
             height: 6px;
-            background: $ha-noir;
+            background: var(--ha-text-strong);
         }
     }
 
@@ -524,17 +606,17 @@
         transition: transform 400ms var(--ha-ease);
     }
 
-    // Alertes : aplats de la palette, texte noir
+    // Alertes : aplats de la palette, texte noir (teinte foncée + texte clair en sombre)
     .alert {
         --bs-alert-border-color: transparent;
-        --bs-alert-color: #{$ha-noir};
-        --bs-alert-link-color: #{$ha-noir};
+        --bs-alert-color: var(--ha-text-strong);
+        --bs-alert-link-color: var(--ha-text-strong);
     }
 
-    .alert-info { --bs-alert-bg: #{$ha-lila}; }
-    .alert-success { --bs-alert-bg: #{$ha-vanille}; }
-    .alert-warning { --bs-alert-bg: #{$ha-vanille}; }
-    .alert-danger { --bs-alert-bg: #{$ha-rose}; }
+    .alert-info { --bs-alert-bg: var(--ha-lila-bg); --bs-alert-color: var(--ha-lila-fg); --bs-alert-link-color: var(--ha-lila-fg); }
+    .alert-success,
+    .alert-warning { --bs-alert-bg: var(--ha-vanille-bg); --bs-alert-color: var(--ha-vanille-fg); --bs-alert-link-color: var(--ha-vanille-fg); }
+    .alert-danger { --bs-alert-bg: var(--ha-rose-bg); --bs-alert-color: var(--ha-rose-fg); --bs-alert-link-color: var(--ha-rose-fg); }
 
     // Badges : tags Franklin capitales, angles droits
     .badge {
@@ -554,11 +636,11 @@
     .text-bg-info,
     .badge.bg-info { background-color: $ha-lila !important; color: $ha-prune !important; }
     .text-bg-secondary,
-    .badge.bg-secondary { background-color: $ha-gris-tres-clair !important; color: $ha-noir !important; }
+    .badge.bg-secondary { background-color: var(--ha-tag-neutral-bg) !important; color: var(--ha-text-strong) !important; }
     .text-bg-danger,
     .badge.bg-danger { background-color: $ha-prune !important; color: $ha-blanc !important; }
 
-    .text-muted { color: $ha-gris-fonce !important; }
+    .text-muted { color: var(--ha-text) !important; }
 
     // Pastille d'administrateur
     .ha-chip {
@@ -566,14 +648,15 @@
         align-items: center;
         gap: 8px;
         padding: 8px 12px;
-        border: 1px solid $ha-gris-clair;
-        background: $ha-blanc;
-        color: $ha-noir;
+        border: 1px solid var(--ha-border);
+        background: var(--ha-bg);
+        color: var(--ha-text-strong);
         font-size: .875rem;
 
         &--owner {
-            background: $ha-vanille;
-            border-color: $ha-vanille;
+            background: var(--ha-vanille-bg);
+            border-color: var(--ha-vanille-bg);
+            color: var(--ha-vanille-fg);
         }
 
         form { display: inline-flex; }
@@ -583,8 +666,8 @@
 // ── Tableaux ──
 .ha-app {
     .table {
-        --bs-table-hover-bg: #{$ha-gris-tres-clair};
-        --bs-table-hover-color: #{$ha-noir};
+        --bs-table-hover-bg: var(--ha-bg-alt);
+        --bs-table-hover-color: var(--ha-text-strong);
         margin-bottom: 0;
     }
 
@@ -593,15 +676,15 @@
         font-weight: 400;
         font-size: 1rem;
         text-transform: uppercase;
-        color: $ha-noir;
-        border-bottom-color: $ha-noir;
+        color: var(--ha-text-strong);
+        border-bottom-color: var(--ha-text-strong);
         white-space: nowrap;
     }
 
     .table td { padding-top: 12px; padding-bottom: 12px; }
 
     .ha-table-wrap {
-        border: 1px solid $ha-gris-clair;
+        border: 1px solid var(--ha-border);
         padding: 0 16px;
         overflow-x: auto;
     }
@@ -611,12 +694,12 @@
 
 // ── Onglets ──
 .ha-app .nav-tabs {
-    --bs-nav-tabs-border-color: #{$ha-gris-clair};
-    --bs-nav-tabs-link-active-color: #{$ha-noir};
-    --bs-nav-tabs-link-active-bg: #{$ha-blanc};
-    --bs-nav-tabs-link-active-border-color: #{$ha-gris-clair} #{$ha-gris-clair} #{$ha-blanc};
-    --bs-nav-link-color: #{$ha-gris-fonce};
-    --bs-nav-link-hover-color: #{$ha-noir};
+    --bs-nav-tabs-border-color: var(--ha-border);
+    --bs-nav-tabs-link-active-color: var(--ha-text-strong);
+    --bs-nav-tabs-link-active-bg: var(--ha-bg);
+    --bs-nav-tabs-link-active-border-color: var(--ha-border) var(--ha-border) var(--ha-bg);
+    --bs-nav-link-color: var(--ha-text);
+    --bs-nav-link-hover-color: var(--ha-text-strong);
 
     .nav-link {
         font-family: $ha-font-title;
@@ -646,8 +729,8 @@
 
 .ha-app .ha-toast {
     --bs-toast-max-width: 100%;
-    --bs-toast-bg: #{$ha-blanc};
-    --bs-toast-color: #{$ha-noir};
+    --bs-toast-bg: var(--ha-surface-raised);
+    --bs-toast-color: var(--ha-text-strong);
     --bs-toast-font-size: 1rem;
     --bs-toast-header-color: #{$ha-blanc};
     --bs-toast-header-border-color: transparent;
@@ -740,7 +823,7 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    color: $ha-noir;
+    color: var(--ha-text-strong);
     font-weight: 500;
     text-decoration: none;
 
@@ -791,10 +874,10 @@
     }
 }
 
-// Encart plein (Lila, texte noir) : la touche de couleur de la page
+// Encart plein (Lila, texte noir ; Prune, texte Lila en sombre) : la touche de couleur de la page
 .ha-notice {
-    background: $ha-lila;
-    color: $ha-noir;
+    background: var(--ha-lila-bg);
+    color: var(--ha-lila-fg);
     padding: 24px;
     display: flex;
     flex-direction: column;
@@ -802,7 +885,7 @@
 
     p { margin: 0; }
 
-    a { color: $ha-noir; font-weight: 700; }
+    a { color: var(--ha-lila-fg); font-weight: 700; }
 
     &--compact {
         padding: 16px;
@@ -813,8 +896,8 @@
 
 // Carte d'authentification (connexion, inscription…)
 .ha-auth-card {
-    border: 1px solid $ha-gris-clair;
-    background: $ha-blanc;
+    border: 1px solid var(--ha-border);
+    background: var(--ha-bg);
     padding: 40px;
     display: flex;
     flex-direction: column;
@@ -832,14 +915,14 @@
     }
 
     .form-group { display: flex; flex-direction: column; gap: 8px; }
-    .form-group label { margin: 0; color: $ha-noir; }
+    .form-group label { margin: 0; color: var(--ha-text-strong); }
 
     &__links {
         display: flex;
         flex-direction: column;
         gap: 12px;
         padding-top: 24px;
-        border-top: 1px solid $ha-gris-clair;
+        border-top: 1px solid var(--ha-border);
     }
 
     @media (max-width: 575.98px) {
@@ -873,7 +956,7 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        color: $ha-gris-fonce;
+        color: var(--ha-text);
 
         &::before {
             content: "";
@@ -884,7 +967,7 @@
         }
 
         &.is-valid {
-            color: $ha-noir;
+            color: var(--ha-text-strong);
 
             &::before {
                 background: $ha-vert;
@@ -897,7 +980,7 @@
 .ha-match {
     font-size: .875rem;
     margin-top: 8px;
-    color: $ha-noir;
+    color: var(--ha-text-strong);
 }
 
 // ── État vide du tableau de bord ──
@@ -920,7 +1003,7 @@
     }
 
     &__step {
-        border: 1px solid $ha-gris-clair;
+        border: 1px solid var(--ha-border);
         padding: 24px;
         display: flex;
         flex-direction: column;
@@ -959,7 +1042,7 @@
     }
 
     &__concept {
-        border: 1px solid $ha-gris-clair;
+        border: 1px solid var(--ha-border);
         padding: 40px;
         display: flex;
         flex-direction: column;
@@ -987,7 +1070,7 @@
                     width: 5px;
                     height: 5px;
                     margin-top: .45em;
-                    background: $ha-noir;
+                    background: var(--ha-text-strong);
                 }
             }
         }
@@ -1019,7 +1102,7 @@
     .stream-mode-card {
         cursor: pointer;
         user-select: none;
-        border: 1px solid $ha-gris-clair;
+        border: 1px solid var(--ha-border);
         padding: 24px;
         display: flex;
         flex-direction: column;
@@ -1032,10 +1115,10 @@
             font-size: 1.25rem;
             font-weight: 400 !important;
             text-transform: uppercase;
-            color: $ha-noir;
+            color: var(--ha-text-strong);
         }
 
-        &:hover { border-color: $ha-noir; }
+        &:hover { border-color: var(--ha-text-strong); }
 
         &.active {
             border-color: $ha-vert;
@@ -1046,7 +1129,7 @@
     #createStreamModal .input-group-text { font-size: .75rem; }
 
     .ha-soft-box {
-        background: $ha-gris-tres-clair;
+        background: var(--ha-bg-alt);
         padding: 16px;
     }
 }
@@ -1062,9 +1145,9 @@
     justify-content: center;
     font-family: $ha-font-title;
     font-size: 1rem;
-    background: $ha-blanc;
+    background: var(--ha-bg);
     border: 1px solid $ha-gris;
-    color: $ha-gris-fonce;
+    color: var(--ha-text);
     transition: background 150ms var(--ha-ease), border-color 150ms var(--ha-ease), color 150ms var(--ha-ease);
 }
 
@@ -1075,20 +1158,22 @@
     color: $ha-blanc;
 }
 
-.step-label { font-size: .75rem; color: $ha-gris-fonce; white-space: nowrap; }
+.step-label { font-size: .75rem; color: var(--ha-text); white-space: nowrap; }
 
 .asso-step.active .step-label,
-.asso-step.done .step-label { color: $ha-noir; font-weight: 700; }
+.asso-step.done .step-label { color: var(--ha-text-strong); font-weight: 700; }
 
-.step-line { height: 1px; background: $ha-gris-clair; margin: 0 8px 18px; }
+.step-line { height: 1px; background: var(--ha-border); margin: 0 8px 18px; }
 
 // ── Mode test ──
 .ha-test-panel {
-    background: $ha-vanille;
+    background: var(--ha-vanille-bg);
+    color: var(--ha-vanille-fg);
     padding: 24px;
     margin-bottom: 24px;
 
-    .form-label { margin-bottom: 4px; }
+    // Un bloc, une couleur : les libellés reprennent la couleur du panneau
+    .form-label { margin-bottom: 4px; color: inherit; }
 }
 
 // ── Vue live ──
@@ -1099,8 +1184,8 @@
 .ha-empty {
     text-align: center;
     padding: 72px 24px;
-    border: 1px solid $ha-gris-clair;
-    color: $ha-gris-fonce;
+    border: 1px solid var(--ha-border);
+    color: var(--ha-text);
 
     p { margin: 0; }
 
@@ -1108,12 +1193,13 @@
         font-family: $ha-font-title;
         font-size: 1.625rem;
         text-transform: uppercase;
-        color: $ha-noir;
+        color: var(--ha-text-strong);
         margin-bottom: 8px !important;
     }
 }
 
 // ── Prévisualisations des widgets : rendu identique aux widgets réels ──
+// Elles restent en clair quel que soit le thème (data-bs-theme="light" sur le cadre).
 .ha-app .widget-alert-box,
 .ha-app .card-widget-preview {
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -1122,6 +1208,7 @@
 }
 
 .ha-preview-frame {
+    background: var(--ha-bg);
     border: 1px dashed $ha-gris;
     padding: 16px;
 }
