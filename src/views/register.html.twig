@@ -44,8 +44,9 @@
 		</div>
 	</section>
 
+	{# Les messages flash arrivent sous forme de liste : on affiche leur texte, pas le tableau #}
 	{% if register_error %}
-		{% include '_toast.html.twig' with { type: 'error', title: 'Erreur', body: register_error } %}
+		{% include '_toast.html.twig' with { type: 'error', title: 'Erreur', body: register_error|join(' ') } %}
 	{% endif %}
 {% endblock %}
 
