@@ -783,10 +783,6 @@ class WidgetControllerTest extends TestCase
     }
 
     // =====================================================================
-    // Helpers
-    // =====================================================================
-
-    // =====================================================================
     // Log « Stream en direct » (même critère que le badge « En direct » de l'admin)
     // =====================================================================
 
@@ -799,16 +795,27 @@ class WidgetControllerTest extends TestCase
         ));
     }
 
-    private function fetchDonationWithCache(?array $cache, bool $testMode = false): void
+    /** Stream « live-guid » dont le widget de dons a ce cache (null : jamais consulté ou cache vidé). */
+    private function stubLiveStream(?array $cache, bool $testMode = false): void
     {
         $stream = $this->buildStream('live-guid');
         $stream->is_test_mode = $testMode ? 1 : 0;
         $this->streamRepository->method('selectByGuid')->willReturn($stream);
         $this->widgetRepository->method('selectStreamDonationWidgetCacheData')->willReturn($cache);
-        $this->apiWrapper->method('getAllPaymentsAmount')->willReturn(['amount' => 0, 'continuation_token' => null]);
+    }
 
+    private function fetchLiveStreamDonation(): void
+    {
         $request = (new ServerRequestFactory())->createServerRequest('GET', '/widget-stream-donation/live-guid/fetch');
         $this->controller->widgetDonationFetch($request, new Response(), ['id' => 'live-guid']);
+    }
+
+    private function fetchDonationWithCache(?array $cache, bool $testMode = false): void
+    {
+        $this->stubLiveStream($cache, $testMode);
+        $this->apiWrapper->method('getAllPaymentsAmount')->willReturn(['amount' => 0, 'continuation_token' => null]);
+
+        $this->fetchLiveStreamDonation();
     }
 
     public function testWidgetDonationFetchLogsStreamWentLiveOnFirstConsultation(): void
@@ -852,6 +859,50 @@ class WidgetControllerTest extends TestCase
 
         $this->assertCount(0, $this->liveLogRecords());
     }
+
+    public function testWidgetDonationFetchDoesNotLogWhenApiFails(): void
+    {
+        // Token expiré : le cache n'est pas rafraîchi et garde sa date de plus de 5 minutes à chaque poll d'OBS
+        $this->stubLiveStream([
+            'amount' => 1000,
+            'payments_continuation_token' => 'tok',
+            '_cache_updated_at' => (new \DateTime('-10 minutes'))->format('Y-m-d H:i:s.u'),
+        ]);
+        $this->apiWrapper->method('getAllPaymentsAmount')->willThrowException(new Exception('Unauthorized', 401));
+
+        $this->fetchLiveStreamDonation();
+        $this->fetchLiveStreamDonation();
+
+        $this->assertCount(0, $this->liveLogRecords());
+    }
+
+    public function testWidgetDonationFetchDoesNotLogAfterCacheResetWhenStreamAlreadyLive(): void
+    {
+        // Date de début modifiée en plein live : le cache est vidé mais le widget a été consulté il y a 1 minute
+        $this->widgetRepository->method('selectStreamDonationWidgetLastConsultation')
+            ->willReturn((new \DateTime('-1 minute'))->format('Y-m-d H:i:s.u'));
+
+        $this->fetchDonationWithCache(null);
+
+        $this->assertCount(0, $this->liveLogRecords());
+    }
+
+    public function testWidgetDonationRenderLogsStreamWentLiveOnFirstConsultation(): void
+    {
+        $this->widgetRepository->method('selectDonationWidgetByGuid')->willReturn($this->buildDonationWidget('live-guid', null));
+        $this->stubLiveStream(null);
+        $this->apiWrapper->method('getAllPaymentsAmount')->willReturn(['amount' => 0, 'continuation_token' => null]);
+        $this->view->method('render')->willReturnArgument(0);
+
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/widget-stream-donation/live-guid');
+        $this->controller->widgetDonation($request, new Response(), ['id' => 'live-guid']);
+
+        $this->assertCount(1, $this->liveLogRecords());
+    }
+
+    // =====================================================================
+    // Helpers
+    // =====================================================================
 
     private function buildStream(string $guid): Stream
     {
