@@ -526,7 +526,10 @@ class WidgetController
             $result['donations'] = $donations;
         } catch (Exception $e) {
             // Table absente (migration non jouée) ou erreur SQL : pas d'alerte simulée, le widget continue de tourner
-            error_log('[WidgetAlertFetch] Dons simulés indisponibles pour stream ' . $stream->guid . ' : ' . $e->getMessage());
+            $this->logger->warning('Dons simulés indisponibles pour le widget d\'alerte', [
+                'stream_guid' => $stream->guid,
+                'exception' => $e,
+            ]);
         }
 
         return $result;
@@ -915,7 +918,10 @@ class WidgetController
             $this->widgetRepository->insertTestAlertDonation($charityStream->guid, $pseudo, $message, $amount);
         } catch (Exception $e) {
             $alertQueued = false;
-            error_log('[SimulateStreamDonation] Alerte simulée non enregistrée pour stream ' . $streamGuid . ' : ' . $e->getMessage());
+            $this->logger->error('Alerte simulée non enregistrée', [
+                'stream_guid' => $charityStream->guid,
+                'exception' => $e,
+            ]);
         }
 
         return $this->jsonResponse($response, [

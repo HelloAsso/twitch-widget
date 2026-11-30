@@ -425,6 +425,8 @@ class WidgetControllerTest extends TestCase
         $body = json_decode((string) $result->getBody(), true);
         $this->assertSame([], $body['donations']);
         $this->assertSame(7, $body['cursor']);
+        $this->assertTrue($this->logHandler->hasWarning('Dons simulés indisponibles pour le widget d\'alerte'));
+        $this->assertFalse($this->logHandler->hasErrorRecords());
     }
 
     /**
@@ -547,6 +549,8 @@ class WidgetControllerTest extends TestCase
         $body = json_decode((string) $result->getBody(), true);
         $this->assertSame(1000, $body['amount']);
         $this->assertFalse($body['alertQueued']);
+        $this->assertTrue($this->logHandler->hasError('Alerte simulée non enregistrée'));
+        $this->assertSame($streamGuid, $this->logHandler->getRecords()[0]->context['stream_guid']);
     }
 
     public function testSimulateStreamDonationRejectsStreamNotInTestMode(): void
