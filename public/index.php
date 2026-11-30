@@ -12,6 +12,7 @@ use App\Logging\LoggerFactory;
 use App\Middlewares\AuthAdminMiddleware;
 use App\Middlewares\AuthApiMiddleware;
 use App\Middlewares\AuthMiddleware;
+use App\Middlewares\LegacyDomainRedirectMiddleware;
 use App\Repositories\AccessTokenRepository;
 use App\Repositories\AuthorizationCodeRepository;
 use App\Repositories\EventRepository;
@@ -197,7 +198,12 @@ $errorMiddleware->setErrorHandler(
     },
     true // handleSubclasses
 );
-$app->get('/', [HomeController::class, 'index'])->setName('app_index');
+
+// Ancien(s) domaine(s) (LEGACY_DOMAINS, ex. twitch.helloasso.tech) redirigé(s) vers WEBSITE_DOMAIN.
+// Ajouté en dernier : c'est donc le premier middleware exécuté, avant le routage.
+$app->add(LegacyDomainRedirectMiddleware::fromEnv($_SERVER['LEGACY_DOMAINS'] ?? null, $_SERVER['WEBSITE_DOMAIN'] ?? null));
+
+$app->get('/',[HomeController::class, 'index'])->setName('app_index');
 $app->get('/register', [HomeController::class, 'register'])->setName('app_register');
 $app->get('/forgot_password', [HomeController::class, 'forgotPassword'])->setName('app_forgot_password');
 $app->get('/reset_password/{token}', [HomeController::class, 'resetPassword'])->setName('app_reset_password');
