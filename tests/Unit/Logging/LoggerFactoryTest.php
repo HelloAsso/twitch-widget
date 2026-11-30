@@ -8,6 +8,7 @@ use App\Logging\DatadogFormatter;
 use App\Logging\LoggerFactory;
 use Monolog\Handler\ErrorLogHandler;
 use Monolog\Handler\RotatingFileHandler;
+use Monolog\Handler\SyslogHandler;
 use Monolog\Level;
 use PHPUnit\Framework\TestCase;
 
@@ -189,6 +190,64 @@ class LoggerFactoryTest extends TestCase
         $line = $this->formatLine($logger->getHandlers()[0]->getFormatter(), 'Cron démarré');
 
         $this->assertStringContainsString('Cron démarré', $line);
+    }
+
+    public function testSyslogOutputUsesSyslogHandlerWithDatadogFormatter(): void
+    {
+        $logger = LoggerFactory::create('app', 'app', null, ['LOG_OUTPUT' => 'Syslog', 'LOGLEVEL' => 'INFO']);
+
+        $handlers = $logger->getHandlers();
+        $this->assertCount(1, $handlers);
+        $this->assertInstanceOf(SyslogHandler::class, $handlers[0]);
+        $this->assertInstanceOf(DatadogFormatter::class, $handlers[0]->getFormatter());
+        $this->assertSame(Level::Info, $handlers[0]->getLevel());
+    }
+
+    public function testSyslogOutputTagsLogsWithServiceEnvAndVersion(): void
+    {
+        $logger = LoggerFactory::create('app', 'app', null, [
+            'LOG_OUTPUT' => 'syslog',
+            'APP_ENV' => 'sandbox',
+            'APP_VERSION' => 'deadbeef',
+        ]);
+
+        $line = $this->format($logger->getHandlers()[0]->getFormatter());
+
+        $this->assertSame('twitch-widget', $line['service']);
+        $this->assertSame('sandbox', $line['env']);
+        $this->assertSame('deadbeef', $line['version']);
+    }
+
+    public function testSyslogOutputKeepsAccentsAndQuotes(): void
+    {
+        // Pas d'enveloppe Apache en syslog : rien à neutraliser, même sous PHP-FPM
+        $logger = LoggerFactory::create('app', 'app', null, ['LOG_OUTPUT' => 'syslog']);
+
+        $line = $this->formatLine($logger->getHandlers()[0]->getFormatter(), 'Rafraîchissement du "token"');
+
+        $this->assertSame('Rafraîchissement du "token"', json_decode($line, true)['message']);
+    }
+
+    public function testSyslogOutputOnlyBoundsHugeLines(): void
+    {
+        $logger = LoggerFactory::create('app', 'app', null, ['LOG_OUTPUT' => 'syslog']);
+        $formatter = $logger->getHandlers()[0]->getFormatter();
+
+        $this->assertGreaterThan(5000, strlen($this->formatLine($formatter, str_repeat('a', 5000))));
+
+        $huge = $this->formatLine($formatter, str_repeat('a', 20000));
+        $this->assertLessThanOrEqual(LoggerFactory::DEFAULT_SYSLOG_MAX_LINE_BYTES, strlen($huge));
+        $this->assertIsArray(json_decode($huge, true), 'La ligne doit rester du JSON valide');
+    }
+
+    public function testSyslogOutputDoesNotTouchTheFilesystem(): void
+    {
+        $env = 'phpunit-' . bin2hex(random_bytes(4));
+        $logDir = dirname(__DIR__, 3) . '/logs/' . $env;
+
+        LoggerFactory::create('app', 'app', null, ['LOG_OUTPUT' => 'syslog', 'APP_ENV' => $env]);
+
+        $this->assertDirectoryDoesNotExist($logDir);
     }
 
     private function formatLine(\Monolog\Formatter\FormatterInterface $formatter, string $message): string
