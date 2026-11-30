@@ -14,8 +14,8 @@ use Throwable;
  * message, service), `logger.name`, et `error.*` pour l'exception passée dans le contexte
  * sous la clé `exception`.
  *
- * Sur Clever Cloud, la plateforme enveloppe la ligne (Apache pour le web, crond pour le cron) :
- * il faut un pipeline Datadog pour en extraire le JSON avant que ces attributs soient lus.
+ * Sur Clever Cloud, il faut un pipeline Datadog pour lire ces attributs : il parse le JSON du message
+ * syslog (sortie `syslog`), ou l'extrait de l'enveloppe d'Apache (web) et de crond (cron) en sortie `errorlog`.
  *
  * Le niveau Monolog (int) n'est pas repris tel quel : Datadog ne comprend un niveau
  * numérique que pour les sévérités syslog (0-7), on envoie donc `status` en texte.

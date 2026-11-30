@@ -168,26 +168,31 @@ class WidgetRepository
      */
     public function isCacheFresh(?array $cacheData, int $ttlSeconds): bool
     {
-        if ($cacheData === null || !isset($cacheData['_cache_updated_at'])) {
+        return self::isRecent($cacheData['_cache_updated_at'] ?? null, $ttlSeconds);
+    }
+
+    /**
+     * Vérifie si un horodatage de la base (cache_updated_at...) date de moins de $seconds secondes.
+     */
+    public static function isRecent(?string $timestamp, int $seconds): bool
+    {
+        if ($timestamp === null) {
             return false;
         }
 
-        $updatedAt = new \DateTime($cacheData['_cache_updated_at']);
-        $now = new \DateTime();
-        $age = $now->getTimestamp() - $updatedAt->getTimestamp();
-
-        return $age < $ttlSeconds;
+        return time() - (new \DateTime($timestamp))->getTimestamp() < $seconds;
     }
 
     /**
      * Vide les caches (montant, jetons de continuation) d'un stream et de l'event auquel il est lié.
      * À appeler quand les paramètres de récupération des commandes changent (ex. date de début).
+     * cache_updated_at est conservé : c'est la date de dernière consultation du widget (log « Stream en direct »).
      */
     public function resetStreamCaches(Stream $stream): void
     {
         foreach (['widget_alert_box', 'widget_donation_goal_bar', 'widget_card'] as $table) {
             $stmt = $this->pdo->prepare(
-                'UPDATE ' . $this->prefix . $table . ' SET cache_data = NULL, cache_updated_at = NULL WHERE charity_stream_guid = ?'
+                'UPDATE ' . $this->prefix . $table . ' SET cache_data = NULL WHERE charity_stream_guid = ?'
             );
             $stmt->execute([$stream->guid]);
         }
@@ -199,7 +204,7 @@ class WidgetRepository
         // Le cache d'un event agrège celui de ses streams : il doit être recalculé
         foreach (['widget_donation_goal_bar', 'widget_card'] as $table) {
             $stmt = $this->pdo->prepare(
-                'UPDATE ' . $this->prefix . $table . ' SET cache_data = NULL, cache_updated_at = NULL
+                'UPDATE ' . $this->prefix . $table . ' SET cache_data = NULL
                  WHERE charity_event_guid = (SELECT guid FROM ' . $this->prefix . 'charity_event WHERE id = ?)'
             );
             $stmt->execute([$stream->charity_event_id]);
@@ -228,6 +233,21 @@ class WidgetRepository
     public function updateStreamDonationWidgetCacheData(string $streamGuid, array $data): void
     {
         $this->updateCacheData('widget_donation_goal_bar', 'charity_stream_guid', $streamGuid, $data);
+    }
+
+    /**
+     * Date de dernière consultation du widget de dons d'un stream, y compris quand son cache a été vidé
+     * (selectStreamDonationWidgetCacheData renvoie alors null).
+     */
+    public function selectStreamDonationWidgetLastConsultation(Stream $stream): ?string
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT cache_updated_at FROM ' . $this->prefix . 'widget_donation_goal_bar WHERE charity_stream_guid = ?'
+        );
+        $stmt->execute([$stream->guid]);
+        $updatedAt = $stmt->fetchColumn();
+
+        return is_string($updatedAt) ? $updatedAt : null;
     }
 
     public function selectEventDonationWidgetCacheData(Event $event): ?array

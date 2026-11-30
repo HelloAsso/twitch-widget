@@ -783,6 +783,124 @@ class WidgetControllerTest extends TestCase
     }
 
     // =====================================================================
+    // Log « Stream en direct » (même critère que le badge « En direct » de l'admin)
+    // =====================================================================
+
+    /** @return list<\Monolog\LogRecord> */
+    private function liveLogRecords(): array
+    {
+        return array_values(array_filter(
+            $this->logHandler->getRecords(),
+            fn ($record) => $record->message === 'Stream en direct'
+        ));
+    }
+
+    /** Stream « live-guid » dont le widget de dons a ce cache (null : jamais consulté ou cache vidé). */
+    private function stubLiveStream(?array $cache, bool $testMode = false): void
+    {
+        $stream = $this->buildStream('live-guid');
+        $stream->is_test_mode = $testMode ? 1 : 0;
+        $this->streamRepository->method('selectByGuid')->willReturn($stream);
+        $this->widgetRepository->method('selectStreamDonationWidgetCacheData')->willReturn($cache);
+    }
+
+    private function fetchLiveStreamDonation(): void
+    {
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/widget-stream-donation/live-guid/fetch');
+        $this->controller->widgetDonationFetch($request, new Response(), ['id' => 'live-guid']);
+    }
+
+    private function fetchDonationWithCache(?array $cache, bool $testMode = false): void
+    {
+        $this->stubLiveStream($cache, $testMode);
+        $this->apiWrapper->method('getAllPaymentsAmount')->willReturn(['amount' => 0, 'continuation_token' => null]);
+
+        $this->fetchLiveStreamDonation();
+    }
+
+    public function testWidgetDonationFetchLogsStreamWentLiveOnFirstConsultation(): void
+    {
+        $this->fetchDonationWithCache(null);
+
+        $records = $this->liveLogRecords();
+        $this->assertCount(1, $records);
+        $this->assertSame(\Monolog\Level::Info, $records[0]->level);
+        $this->assertSame('live-guid', $records[0]->context['stream_guid']);
+        $this->assertSame('test-org', $records[0]->context['organization_slug']);
+        $this->assertSame('test-form', $records[0]->context['form_slug']);
+        $this->assertNull($records[0]->context['last_activity']);
+    }
+
+    public function testWidgetDonationFetchLogsStreamWentLiveAfterMoreThanFiveMinutes(): void
+    {
+        $lastActivity = (new \DateTime('-10 minutes'))->format('Y-m-d H:i:s.u');
+        $this->fetchDonationWithCache(['amount' => 1000, 'payments_continuation_token' => 'tok', '_cache_updated_at' => $lastActivity]);
+
+        $records = $this->liveLogRecords();
+        $this->assertCount(1, $records);
+        $this->assertSame($lastActivity, $records[0]->context['last_activity']);
+    }
+
+    public function testWidgetDonationFetchDoesNotLogWhenStreamAlreadyLive(): void
+    {
+        // Consulté il y a 2 minutes : déjà « En direct », et le cache (TTL 30 s) est périmé donc l'API est rappelée
+        $this->fetchDonationWithCache([
+            'amount' => 1000,
+            'payments_continuation_token' => 'tok',
+            '_cache_updated_at' => (new \DateTime('-2 minutes'))->format('Y-m-d H:i:s.u'),
+        ]);
+
+        $this->assertCount(0, $this->liveLogRecords());
+    }
+
+    public function testWidgetDonationFetchDoesNotLogForTestModeStream(): void
+    {
+        $this->fetchDonationWithCache(null, true);
+
+        $this->assertCount(0, $this->liveLogRecords());
+    }
+
+    public function testWidgetDonationFetchDoesNotLogWhenApiFails(): void
+    {
+        // Token expiré : le cache n'est pas rafraîchi et garde sa date de plus de 5 minutes à chaque poll d'OBS
+        $this->stubLiveStream([
+            'amount' => 1000,
+            'payments_continuation_token' => 'tok',
+            '_cache_updated_at' => (new \DateTime('-10 minutes'))->format('Y-m-d H:i:s.u'),
+        ]);
+        $this->apiWrapper->method('getAllPaymentsAmount')->willThrowException(new Exception('Unauthorized', 401));
+
+        $this->fetchLiveStreamDonation();
+        $this->fetchLiveStreamDonation();
+
+        $this->assertCount(0, $this->liveLogRecords());
+    }
+
+    public function testWidgetDonationFetchDoesNotLogAfterCacheResetWhenStreamAlreadyLive(): void
+    {
+        // Date de début modifiée en plein live : le cache est vidé mais le widget a été consulté il y a 1 minute
+        $this->widgetRepository->method('selectStreamDonationWidgetLastConsultation')
+            ->willReturn((new \DateTime('-1 minute'))->format('Y-m-d H:i:s.u'));
+
+        $this->fetchDonationWithCache(null);
+
+        $this->assertCount(0, $this->liveLogRecords());
+    }
+
+    public function testWidgetDonationRenderLogsStreamWentLiveOnFirstConsultation(): void
+    {
+        $this->widgetRepository->method('selectDonationWidgetByGuid')->willReturn($this->buildDonationWidget('live-guid', null));
+        $this->stubLiveStream(null);
+        $this->apiWrapper->method('getAllPaymentsAmount')->willReturn(['amount' => 0, 'continuation_token' => null]);
+        $this->view->method('render')->willReturnArgument(0);
+
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/widget-stream-donation/live-guid');
+        $this->controller->widgetDonation($request, new Response(), ['id' => 'live-guid']);
+
+        $this->assertCount(1, $this->liveLogRecords());
+    }
+
+    // =====================================================================
     // Helpers
     // =====================================================================
 

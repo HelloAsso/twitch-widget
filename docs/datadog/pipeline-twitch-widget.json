@@ -1,5 +1,5 @@
 {
-  "name": "twitch-widget (Clever Cloud)",
+  "name": "Log HA Stream",
   "is_enabled": true,
   "filter": {
     "query": "service:twitch-widget"
@@ -7,17 +7,18 @@
   "processors": [
     {
       "type": "grok-parser",
-      "name": "Extraire le JSON (enveloppe Apache web / crond)",
+      "name": "Extraire le JSON (syslog / enveloppe Apache web / crond)",
       "is_enabled": true,
       "source": "message",
       "samples": [
         "[Thu Nov 26 08:23:56.513404 2026] [proxy_fcgi:error] [pid 3088:tid 139910262531776] [client 91.208.207.222:59942] [159.254.21.238] AH01071: Got error 'PHP message: {\"date\":\"2026-11-26T08:23:56.510+00:00\",\"status\":\"error\",\"message\":\"405 Method Not Allowed | Type: Slim/Exception/HttpMethodNotAllowedException\",\"logger\":{\"name\":\"app\"},\"service\":\"twitch-widget\",\"env\":\"sandbox\",\"version\":\"7d256cdf946025017dc13df6e6cfb641a53f3306\"}'",
         "[Thu Nov 26 08:23:56.231533 2026] [proxy_fcgi:error] [pid 3090:tid 139910203782848] [client 91.208.207.217:42522] [159.254.21.238] AH01071: Got error 'PHP message: {\"date\":\"2026-11-26T08:23:56.228+00:00\",\"status\":\"error\",\"message\":\"405 Method Not Allowed\",\"logger\":{\"name\":\"app\"},\"service\":\"twitch-widget\",\"env\":\"sandbox\",\"version\":\"7d256cdf946025017dc13df6e6cfb641a53f3306\"}', referer https://example.org/test",
-        "(bas) CMDOUT ({\"date\":\"2026-11-26T08:00:01.339+00:00\",\"status\":\"info\",\"message\":\"Cron demarre. IP du serveur : 127.0.0.1\",\"logger\":{\"name\":\"cron\"},\"service\":\"twitch-widget\",\"env\":\"sandbox\",\"version\":\"82cb4fb388d99a646662e7dd975a6266c0eeb7a3\"})"
+        "(bas) CMDOUT ({\"date\":\"2026-11-26T08:00:01.339+00:00\",\"status\":\"info\",\"message\":\"Cron demarre. IP du serveur : 127.0.0.1\",\"logger\":{\"name\":\"cron\"},\"service\":\"twitch-widget\",\"env\":\"sandbox\",\"version\":\"82cb4fb388d99a646662e7dd975a6266c0eeb7a3\"})",
+        "{\"date\":\"2026-11-30T11:28:24.933+00:00\",\"status\":\"info\",\"message\":\"Stream en direct\",\"logger\":{\"name\":\"app\"},\"service\":\"twitch-widget\",\"env\":\"sandbox\",\"version\":\"706364adb248ed7bed5eb491456a2a026f4ac686\",\"context\":{\"stream_guid\":\"a527cd6229d51dc733e19faba4f9e57f\",\"organization_slug\":\"association-humanitaire-sandbox\",\"form_slug\":\"1\"}}"
       ],
       "grok": {
         "support_rules": "",
-        "match_rules": "php_web \\[%{data:apache.timestamp}\\] \\[proxy_fcgi:error\\] %{data:apache.context} AH01071: Got error 'PHP message: %{data::json}'%{data:apache.suffix}\nphp_cron \\(%{notSpace:cron.user}\\) CMDOUT \\(%{data::json}\\)"
+        "match_rules": "php_web \\[%{data:apache.timestamp}\\] \\[proxy_fcgi:error\\] %{data:apache.context} AH01071: Got error 'PHP message: %{data::json}'%{data:apache.suffix}\nphp_cron \\(%{notSpace:cron.user}\\) CMDOUT \\(%{data::json}\\)\nphp_syslog %{data::json}\ncronCommand \\(%{word:user.name}\\) %{word:command.action} \\(%{notSpace:http.url}\\)\nbasCmdout \\(bas\\) CMDOUT \\(%{integer:tokens.count} token\\(s\\) à rafraîchir\\)"
       }
     },
     {
