@@ -98,15 +98,14 @@ $container->set(ApiWrapper::class, function ($c) {
         $c->get('logger.api')
     );
 
-    // Init une seule fois au moment où le container construit le service
-    $globalToken = $apiWrapper->getGlobalAccessToken();
-    if ($globalToken === null) {
-        throw new Exception('Impossible de générer un token d\'accès global.');
-    }
+    // Cette fabrique tourne à chaque requête HTTP (dont les polls des widgets OBS) : ici, une simple
+    // lecture en base. L'API HelloAsso n'est appelée que quand le token global a expiré (~2 fois par heure) :
+    // régénération du token, puis envoi du domaine client.
+    // Non bloquant : le token global ne sert qu'à ce domaine, les widgets n'en ont pas besoin.
     try {
-        $apiWrapper->setClientDomain($globalToken->access_token);
+        $apiWrapper->getGlobalAccessToken();
     } catch (Exception $e) {
-        $c->get('logger.api')->warning('Échec de la configuration du domaine client (non bloquant) : ' . $e->getMessage());
+        $c->get('logger.api')->warning('Token global indisponible (non bloquant) : ' . $e->getMessage());
     }
 
     return $apiWrapper;

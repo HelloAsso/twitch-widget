@@ -37,6 +37,7 @@ class ApiWrapperTest extends TestCase
     private Logger $logger;
     private ApiWrapper $apiWrapper;
     private PDO&MockObject $pdoMock;
+    private string $authRateLimitFile;
 
     protected function setUp(): void
     {
@@ -65,6 +66,17 @@ class ApiWrapperTest extends TestCase
             'https://my-widget.test',
             $this->logger
         );
+
+        // Fichier de rate limit auth propre au test : sinon les appels auth s'accumulent entre les tests
+        // (et entre les lancements de la suite) dans le fichier partagé, et finissent par déclencher l'attente.
+        $this->authRateLimitFile = tempnam(sys_get_temp_dir(), 'auth_rate_limit_test_');
+        (new ReflectionClass($this->apiWrapper))->getProperty('authRateLimitFile')
+            ->setValue($this->apiWrapper, $this->authRateLimitFile);
+    }
+
+    protected function tearDown(): void
+    {
+        @unlink($this->authRateLimitFile);
     }
 
     /**
@@ -98,10 +110,15 @@ class ApiWrapperTest extends TestCase
             ->with(null)
             ->willReturn($token);
 
+        $history = [];
+        $this->injectMockHttpClientWithHistory([], $history);
+
         $result = $this->apiWrapper->getGlobalAccessToken();
 
         $this->assertSame($token, $result);
         $this->assertEquals('existing_valid_token', $result->access_token);
+        // Appelé à chaque requête HTTP : avec un token valide, aucun appel à HelloAsso (ni token, ni domaine)
+        $this->assertCount(0, $history);
     }
 
     public function testGetGlobalAccessTokenGeneratesNewWhenNoneExists(): void
@@ -127,18 +144,24 @@ class ApiWrapperTest extends TestCase
             ->method('insert')
             ->willReturn($newToken);
 
-        $this->injectMockHttpClient([
+        $history = [];
+        $this->injectMockHttpClientWithHistory([
             new Response(200, [], json_encode([
                 'access_token' => 'brand_new_token',
                 'refresh_token' => 'brand_new_refresh',
                 'expires_in' => 1700,
             ])),
-        ]);
+            new Response(200),
+        ], $history);
 
         $result = $this->apiWrapper->getGlobalAccessToken();
 
         $this->assertEquals('brand_new_token', $result->access_token);
         $this->assertEquals('brand_new_refresh', $result->refresh_token);
+
+        // Le domaine client est envoyé une fois, avec le token qui vient d'être généré
+        $this->assertCount(2, $history);
+        $this->assertDomainRequest($history[1]['request'], 'brand_new_token');
     }
 
     public function testGetGlobalAccessTokenRegeneratesWhenExpired(): void
@@ -169,17 +192,133 @@ class ApiWrapperTest extends TestCase
             ->method('update')
             ->willReturn($refreshedToken);
 
-        $this->injectMockHttpClient([
+        $history = [];
+        $this->injectMockHttpClientWithHistory([
             new Response(200, [], json_encode([
                 'access_token' => 'refreshed_token',
                 'refresh_token' => 'refreshed_refresh',
                 'expires_in' => 1700,
             ])),
-        ]);
+            new Response(200),
+        ], $history);
 
         $result = $this->apiWrapper->getGlobalAccessToken();
 
         $this->assertEquals('refreshed_token', $result->access_token);
+        $this->assertCount(2, $history);
+        $this->assertDomainRequest($history[1]['request'], 'refreshed_token');
+    }
+
+    public function testGetGlobalAccessTokenSkipsDomainWhenAnotherProcessRegeneratedTheToken(): void
+    {
+        $expiredToken = new AccessToken();
+        $expiredToken->access_token = 'expired_token';
+        $expiredToken->access_token_expires_at = (new DateTime())->sub(new DateInterval('PT1M'));
+
+        $tokenFromOtherProcess = new AccessToken();
+        $tokenFromOtherProcess->access_token = 'other_process_token';
+        $tokenFromOtherProcess->access_token_expires_at = (new DateTime())->add(new DateInterval('PT28M'));
+
+        $this->accessTokenRepository->method('selectBySlug')->willReturn($expiredToken);
+        $this->accessTokenRepository->method('selectBySlugForUpdate')->willReturn($tokenFromOtherProcess);
+
+        $history = [];
+        $this->injectMockHttpClientWithHistory([], $history);
+
+        $result = $this->apiWrapper->getGlobalAccessToken();
+
+        $this->assertSame($tokenFromOtherProcess, $result);
+        $this->assertCount(0, $history);
+    }
+
+    public function testGetGlobalAccessTokenRegeneratesAndRetriesOnceWhenDomainCallIsUnauthorized(): void
+    {
+        $this->accessTokenRepository->method('selectBySlug')->willReturn(null);
+        $this->accessTokenRepository->method('insert')->willReturnArgument(0);
+        // Sous verrou, la 2e lecture retrouve le token que HelloAsso vient de refuser
+        $this->accessTokenRepository->method('selectBySlugForUpdate')
+            ->willReturnOnConsecutiveCalls(null, $this->buildValidGlobalToken('rejected_token'));
+
+        $history = [];
+        $this->injectMockHttpClientWithHistory([
+            $this->buildGlobalTokenResponse('rejected_token'),
+            new Response(401),
+            $this->buildGlobalTokenResponse('second_token'),
+            new Response(200),
+        ], $history);
+
+        $result = $this->apiWrapper->getGlobalAccessToken();
+
+        $this->assertEquals('second_token', $result->access_token);
+        $this->assertCount(4, $history);
+        $this->assertDomainRequest($history[1]['request'], 'rejected_token');
+        $this->assertDomainRequest($history[3]['request'], 'second_token');
+    }
+
+    public function testGetGlobalAccessTokenRetriesOnlyOnceWhenDomainCallStaysUnauthorized(): void
+    {
+        $this->accessTokenRepository->method('selectBySlug')->willReturn(null);
+        $this->accessTokenRepository->method('insert')->willReturnArgument(0);
+        $this->accessTokenRepository->method('selectBySlugForUpdate')
+            ->willReturnOnConsecutiveCalls(null, $this->buildValidGlobalToken('rejected_token'));
+
+        $history = [];
+        $this->injectMockHttpClientWithHistory([
+            $this->buildGlobalTokenResponse('rejected_token'),
+            new Response(401),
+            $this->buildGlobalTokenResponse('second_token'),
+            new Response(401),
+        ], $history);
+
+        // Non bloquant : le token est retourné, sans exception ni nouvelle tentative
+        $result = $this->apiWrapper->getGlobalAccessToken();
+
+        $this->assertEquals('second_token', $result->access_token);
+        $this->assertCount(4, $history);
+    }
+
+    public function testGetGlobalAccessTokenDoesNotRetryWhenDomainCallFailsWithAnotherError(): void
+    {
+        $this->accessTokenRepository->method('selectBySlug')->willReturn(null);
+        $this->accessTokenRepository->method('selectBySlugForUpdate')->willReturn(null);
+        $this->accessTokenRepository->method('insert')->willReturnArgument(0);
+
+        $history = [];
+        $this->injectMockHttpClientWithHistory([
+            $this->buildGlobalTokenResponse('new_token'),
+            new Response(500),
+        ], $history);
+
+        $result = $this->apiWrapper->getGlobalAccessToken();
+
+        $this->assertEquals('new_token', $result->access_token);
+        $this->assertCount(2, $history);
+    }
+
+    private function buildGlobalTokenResponse(string $accessToken): Response
+    {
+        return new Response(200, [], json_encode([
+            'access_token' => $accessToken,
+            'refresh_token' => $accessToken . '_refresh',
+            'expires_in' => 1800,
+        ]));
+    }
+
+    private function buildValidGlobalToken(string $accessToken): AccessToken
+    {
+        $token = new AccessToken();
+        $token->access_token = $accessToken;
+        $token->access_token_expires_at = (new DateTime())->add(new DateInterval('PT28M'));
+
+        return $token;
+    }
+
+    private function assertDomainRequest(\Psr\Http\Message\RequestInterface $request, string $expectedAccessToken): void
+    {
+        $this->assertEquals('PUT', $request->getMethod());
+        $this->assertEquals('https://api.helloasso.com/partners/me/api-clients', (string) $request->getUri());
+        $this->assertEquals('Bearer ' . $expectedAccessToken, $request->getHeaderLine('Authorization'));
+        $this->assertEquals(['Domain' => 'https://my-widget.test'], json_decode((string) $request->getBody(), true));
     }
 
     public function testGetGlobalAccessTokenThrowsOnMissingTokensInResponse(): void
@@ -597,6 +736,192 @@ class ApiWrapperTest extends TestCase
         $this->assertSame('tk_1', $secondQuery['continuationToken']);
         $this->assertSame(3500, $result['amount']);
         $this->assertSame('tk_2', $result['continuation_token']);
+    }
+
+    // =====================================================================
+    // Token d'organisation refusé par HelloAsso (401) avant son expiration
+    // =====================================================================
+
+    /**
+     * Token d'organisation valide localement, obtenu il y a $ageInMinutes minutes (expiration = obtention + 28 min).
+     */
+    private function buildOrganizationToken(string $accessToken, int $ageInMinutes): AccessToken
+    {
+        $token = new AccessToken();
+        $token->id = 7;
+        $token->organization_slug = 'my-org';
+        $token->access_token = $accessToken;
+        $token->refresh_token = $accessToken . '_refresh';
+        $token->access_token_expires_at = (new DateTime())->add(new DateInterval('PT' . (28 - $ageInMinutes) . 'M'));
+        $token->refresh_token_expires_at = (new DateTime())->add(new DateInterval('P20D'));
+
+        return $token;
+    }
+
+    private function buildRefreshResponse(string $accessToken): Response
+    {
+        return new Response(200, [], json_encode([
+            'access_token' => $accessToken,
+            'refresh_token' => $accessToken . '_refresh',
+        ]));
+    }
+
+    private function assertBearer(string $expectedAccessToken, array $historyEntry): void
+    {
+        $this->assertSame('Bearer ' . $expectedAccessToken, $historyEntry['request']->getHeaderLine('Authorization'));
+    }
+
+    public function testGetAllPaymentsAmountRefreshesARejectedTokenAndKeepsItForNextPages(): void
+    {
+        $rejectedToken = $this->buildOrganizationToken('rejected_token', 15);
+        $this->accessTokenRepository->method('selectBySlug')->willReturn($rejectedToken);
+        $this->accessTokenRepository->method('selectBySlugForUpdate')->willReturn($rejectedToken);
+        $this->accessTokenRepository->expects($this->once())->method('updateById')->willReturnArgument(0);
+
+        $history = [];
+        $this->injectMockHttpClientWithHistory([
+            new Response(401),
+            $this->buildRefreshResponse('new_token'),
+            $this->buildPaymentsResponse([['date' => '2026-10-01T10:00:00+02:00', 'amount' => 1000]], 'tk_1'),
+            $this->buildPaymentsResponse([['date' => '2026-10-02T10:00:00+02:00', 'amount' => 2000]]),
+        ], $history);
+
+        $result = $this->apiWrapper->getAllPaymentsAmount('my-org', 'my-form');
+
+        $this->assertSame(3000, $result['amount']);
+        $this->assertCount(4, $history);
+        $this->assertBearer('rejected_token', $history[0]);
+        $this->assertSame('POST', $history[1]['request']->getMethod());
+        $this->assertBearer('new_token', $history[2]);
+        $this->assertBearer('new_token', $history[3]);
+    }
+
+    public function testGetAllOrdersRefreshesARejectedTokenAndRetriesOnce(): void
+    {
+        $rejectedToken = $this->buildOrganizationToken('rejected_token', 15);
+        $this->accessTokenRepository->method('selectBySlug')->willReturn($rejectedToken);
+        $this->accessTokenRepository->method('selectBySlugForUpdate')->willReturn($rejectedToken);
+        $this->accessTokenRepository->method('updateById')->willReturnArgument(0);
+
+        $history = [];
+        $this->injectMockHttpClientWithHistory([
+            new Response(401),
+            $this->buildRefreshResponse('new_token'),
+            $this->buildOrdersResponse([['date' => '2026-10-01T10:00:00+02:00', 'amount' => 1000]]),
+        ], $history);
+
+        $result = $this->apiWrapper->getAllOrders('my-org', 'my-form');
+
+        $this->assertSame(1000, $result['amount']);
+        $this->assertCount(3, $history);
+        $this->assertBearer('new_token', $history[2]);
+    }
+
+    public function testGetAllPaymentsAmountThrows401WhenTheRefreshedTokenIsStillRejected(): void
+    {
+        $rejectedToken = $this->buildOrganizationToken('rejected_token', 15);
+        $this->accessTokenRepository->method('selectBySlug')->willReturn($rejectedToken);
+        $this->accessTokenRepository->method('selectBySlugForUpdate')->willReturn($rejectedToken);
+        $this->accessTokenRepository->method('updateById')->willReturnArgument(0);
+
+        $history = [];
+        $this->injectMockHttpClientWithHistory([
+            new Response(401),
+            $this->buildRefreshResponse('new_token'),
+            new Response(401),
+        ], $history);
+
+        try {
+            $this->apiWrapper->getAllPaymentsAmount('my-org', 'my-form');
+            $this->fail('Une exception 401 était attendue.');
+        } catch (Exception $e) {
+            $this->assertSame(401, $e->getCode());
+        }
+
+        // Un seul nouvel essai
+        $this->assertCount(3, $history);
+    }
+
+    public function testGetAllPaymentsAmountThrows401WhenTheRejectedTokenCannotBeRefreshed(): void
+    {
+        $rejectedToken = $this->buildOrganizationToken('rejected_token', 15);
+        $this->accessTokenRepository->method('selectBySlug')->willReturn($rejectedToken);
+        $this->accessTokenRepository->method('selectBySlugForUpdate')->willReturn($rejectedToken);
+        $this->accessTokenRepository->expects($this->never())->method('updateById');
+
+        $history = [];
+        $this->injectMockHttpClientWithHistory([
+            new Response(401),
+            new Response(400, [], json_encode(['error' => 'invalid_grant'])),
+        ], $history);
+
+        try {
+            $this->apiWrapper->getAllPaymentsAmount('my-org', 'my-form');
+            $this->fail('Une exception 401 était attendue.');
+        } catch (Exception $e) {
+            $this->assertSame(401, $e->getCode());
+        }
+
+        $this->assertCount(2, $history);
+    }
+
+    public function testGetAllPaymentsAmountDoesNotRefreshARecentlyIssuedToken(): void
+    {
+        // Refusé 2 minutes après son obtention : un refresh n'y changerait rien et coûterait un appel auth par poll
+        $this->accessTokenRepository->method('selectBySlug')->willReturn($this->buildOrganizationToken('fresh_token', 2));
+        $this->accessTokenRepository->expects($this->never())->method('selectBySlugForUpdate');
+
+        $history = [];
+        $this->injectMockHttpClientWithHistory([new Response(401)], $history);
+
+        try {
+            $this->apiWrapper->getAllPaymentsAmount('my-org', 'my-form');
+            $this->fail('Une exception 401 était attendue.');
+        } catch (Exception $e) {
+            $this->assertSame(401, $e->getCode());
+        }
+
+        $this->assertCount(1, $history);
+    }
+
+    public function testGetAllPaymentsAmountUsesATokenAlreadyRefreshedByAnotherProcess(): void
+    {
+        $tokenFromOtherProcess = $this->buildOrganizationToken('other_process_token', 0);
+        $this->accessTokenRepository->method('selectBySlug')
+            ->willReturnOnConsecutiveCalls($this->buildOrganizationToken('rejected_token', 15), $tokenFromOtherProcess);
+        $this->accessTokenRepository->method('selectBySlugForUpdate')->willReturn($tokenFromOtherProcess);
+        $this->accessTokenRepository->expects($this->never())->method('updateById');
+
+        $history = [];
+        $this->injectMockHttpClientWithHistory([
+            new Response(401),
+            $this->buildPaymentsResponse([['date' => '2026-10-01T10:00:00+02:00', 'amount' => 1000]]),
+        ], $history);
+
+        $result = $this->apiWrapper->getAllPaymentsAmount('my-org', 'my-form');
+
+        $this->assertSame(1000, $result['amount']);
+        // Pas d'appel auth : le token rafraîchi par l'autre process est réutilisé
+        $this->assertCount(2, $history);
+        $this->assertBearer('other_process_token', $history[1]);
+    }
+
+    public function testGetAllPaymentsAmountDoesNotRefreshOnOtherErrors(): void
+    {
+        $this->accessTokenRepository->method('selectBySlug')->willReturn($this->buildOrganizationToken('org_token', 15));
+        $this->accessTokenRepository->expects($this->never())->method('selectBySlugForUpdate');
+
+        $history = [];
+        $this->injectMockHttpClientWithHistory([new Response(500)], $history);
+
+        try {
+            $this->apiWrapper->getAllPaymentsAmount('my-org', 'my-form');
+            $this->fail('Une exception était attendue.');
+        } catch (Exception $e) {
+            $this->assertNotSame(401, $e->getCode());
+        }
+
+        $this->assertCount(1, $history);
     }
 }
 
