@@ -37,6 +37,18 @@ class ApiWrapper
         [50, 3600],    // Règle #3 : 50 appels / heure
     ];
 
+    /**
+     * Durée de validité locale d'un token d'organisation (30 minutes côté HelloAsso).
+     */
+    private const ORGANIZATION_ACCESS_TOKEN_LIFETIME = 'PT28M';
+
+    /**
+     * Âge minimal d'un token d'organisation refusé par HelloAsso (401) avant de forcer son rafraîchissement.
+     * Un token refusé alors qu'il vient d'être obtenu ne se règle pas par un refresh : sans ce délai, chaque poll
+     * des widgets en relancerait un et épuiserait le quota d'appels auth (50 par heure, partagé par toutes les orgas).
+     */
+    private const FORCED_REFRESH_MIN_TOKEN_AGE = 'PT10M';
+
     public function __construct(
         private AccessTokenRepository $accessTokenRepository,
         private AuthorizationCodeRepository $authorizationCodeRepository,
@@ -196,7 +208,7 @@ class ApiWrapper
 
         $currentToken->access_token = $responseData['access_token'];
         $currentToken->refresh_token = $responseData['refresh_token'];
-        $currentToken->access_token_expires_at = (new DateTime())->add(new DateInterval('PT28M'));
+        $currentToken->access_token_expires_at = (new DateTime())->add(new DateInterval(self::ORGANIZATION_ACCESS_TOKEN_LIFETIME));
         $currentToken->refresh_token_expires_at = (new DateTime())->add(new DateInterval('P28D'));
 
         return $this->accessTokenRepository->updateById($currentToken);
@@ -204,7 +216,7 @@ class ApiWrapper
   
     /**
      * Récupère le token d'accès global, et le régénère si nécessaire.
-     * Utilise un verrou DB pour éviter les régénérations concurrentes.
+     * À chaque régénération, renvoie le domaine du site à HelloAsso (voir configureClientDomain).
      *
      * @return AccessToken
      */
@@ -216,7 +228,24 @@ class ApiWrapper
             return $tokenData;
         }
 
-        // Token absent ou expiré → verrouiller pour sérialiser
+        [$tokenData, $generated] = $this->lockAndGenerateGlobalAccessToken();
+
+        // Régénéré par un autre process pendant qu'on attendait le verrou : c'est lui qui configure le domaine
+        if (!$generated) {
+            return $tokenData;
+        }
+
+        return $this->configureClientDomain($tokenData);
+    }
+
+    /**
+     * Génère un token global sous verrou DB, pour éviter les régénérations concurrentes.
+     *
+     * @param string|null $rejectedAccessToken Token que HelloAsso vient de refuser : il est remplacé même s'il n'a pas expiré
+     * @return array{0: AccessToken, 1: bool} Le token, et true s'il vient d'être généré par ce process
+     */
+    private function lockAndGenerateGlobalAccessToken(?string $rejectedAccessToken = null): array
+    {
         $pdo = $this->accessTokenRepository->getPdo();
         $pdo->beginTransaction();
 
@@ -224,21 +253,71 @@ class ApiWrapper
             $lockedToken = $this->accessTokenRepository->selectBySlugForUpdate(null);
 
             // Un autre process a peut-être déjà régénéré le token
-            if ($lockedToken != null && !$this->isExpired($lockedToken->access_token_expires_at ?? false)) {
+            if (
+                $lockedToken != null
+                && !$this->isExpired($lockedToken->access_token_expires_at ?? false)
+                && $lockedToken->access_token !== $rejectedAccessToken
+            ) {
                 $pdo->commit();
-                return $lockedToken;
+                return [$lockedToken, false];
             }
 
-            $this->apiLogger->info('Global access token absent ou expiré, génération d\'un nouveau.');
+            $this->apiLogger->info($rejectedAccessToken === null
+                ? 'Global access token absent ou expiré, génération d\'un nouveau.'
+                : 'Global access token refusé par HelloAsso, génération d\'un nouveau.');
             $tokenData = $this->generateGlobalAccessToken();
             $pdo->commit();
-            return $tokenData;
+            return [$tokenData, true];
         } catch (Exception $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
             throw $e;
         }
+    }
+
+    /**
+     * Enregistre le domaine du site auprès de HelloAsso, avec un token global qui vient d'être généré.
+     * HelloAsso conserve ce domaine : inutile de le renvoyer à chaque requête, une fois par token suffit.
+     * Si HelloAsso refuse le token (401), en génère un nouveau et réessaie une seule fois.
+     * Non bloquant : un échec est loggé et le token est retourné quand même.
+     *
+     * @return AccessToken Le token global à jour (le nouveau si HelloAsso a refusé le premier)
+     */
+    private function configureClientDomain(AccessToken $globalToken): AccessToken
+    {
+        try {
+            $this->setClientDomain($globalToken->access_token);
+            return $globalToken;
+        } catch (Exception $e) {
+            if (!$this->isUnauthorized($e)) {
+                $this->apiLogger->warning('Échec de la configuration du domaine client (non bloquant) : ' . $e->getMessage());
+                return $globalToken;
+            }
+        }
+
+        try {
+            [$globalToken, $generated] = $this->lockAndGenerateGlobalAccessToken($globalToken->access_token);
+            if ($generated) {
+                $this->setClientDomain($globalToken->access_token);
+            }
+        } catch (Exception $e) {
+            $this->apiLogger->warning('Échec de la configuration du domaine client après régénération du token global (non bloquant) : ' . $e->getMessage());
+        }
+
+        return $globalToken;
+    }
+
+    /**
+     * Indique si une exception levée par httpRequest() correspond à une réponse HTTP 401.
+     */
+    private function isUnauthorized(Exception $e): bool
+    {
+        $previous = $e->getPrevious();
+
+        return $previous instanceof RequestException
+            && $previous->hasResponse()
+            && $previous->getResponse()->getStatusCode() === 401;
     }
 
     /**
@@ -255,7 +334,9 @@ class ApiWrapper
         $tokenData = $this->accessTokenRepository->selectBySlug($organizationSlug);
 
         if ($tokenData === null) {
-            $this->apiLogger->error('Aucun token trouvé pour organization_slug: ' . $organizationSlug);
+            // Cas attendu (association jamais connectée ou déconnectée) : les widgets OBS le
+            // déclenchent à chaque poll, il ne doit pas faire sonner le monitor d'erreurs.
+            $this->apiLogger->warning('Aucun token trouvé pour organization_slug: ' . $organizationSlug);
             throw new Exception('Aucun token trouvé pour l\'organisation: ' . $organizationSlug);
         }
 
@@ -269,7 +350,21 @@ class ApiWrapper
             return $tokenData;
         }
 
-        // Access token expiré → verrouiller la ligne en DB pour sérialiser les refresh concurrents
+        return $this->lockAndRefreshOrganizationAccessToken($organizationSlug);
+    }
+
+    /**
+     * Rafraîchit le token d'une organisation sous verrou DB (SELECT ... FOR UPDATE), pour que plusieurs
+     * processus ne rafraîchissent pas le même token en même temps, ce qui invaliderait les refresh tokens.
+     *
+     * @param string|null $rejectedAccessToken Token que HelloAsso vient de refuser : il est rafraîchi même s'il n'a pas expiré
+     */
+    private function lockAndRefreshOrganizationAccessToken(string $organizationSlug, ?string $rejectedAccessToken = null): AccessToken
+    {
+        // Token lu en base réutilisable sans refresh : pas expiré, et pas celui que HelloAsso vient de refuser
+        $isUsable = fn (AccessToken $token): bool => !$this->isExpired($token->access_token_expires_at ?? false)
+            && $token->access_token !== $rejectedAccessToken;
+
         $pdo = $this->accessTokenRepository->getPdo();
         $pdo->beginTransaction();
 
@@ -283,13 +378,13 @@ class ApiWrapper
             }
 
             // Après le verrou, un autre process a peut-être déjà rafraîchi le token
-            if (!$this->isExpired($lockedToken->access_token_expires_at ?? false)) {
+            if ($isUsable($lockedToken)) {
                 $pdo->commit();
                 $this->apiLogger->debug('Token déjà rafraîchi par un autre process pour ' . $organizationSlug);
                 return $lockedToken;
             }
 
-            // Toujours expiré → on rafraîchit (on est le seul à pouvoir le faire grâce au verrou)
+            // Toujours à rafraîchir → on rafraîchit (on est le seul à pouvoir le faire grâce au verrou)
             $this->apiLogger->info('Rafraîchissement du token pour organization_slug: ' . $organizationSlug);
             $refreshedToken = $this->refreshToken($lockedToken);
             $pdo->commit();
@@ -308,7 +403,7 @@ class ApiWrapper
             // avant notre verrou. On attend un court instant et on re-lit la DB.
             usleep(500_000); // 500ms
             $retryToken = $this->accessTokenRepository->selectBySlug($organizationSlug);
-            if ($retryToken && !$this->isExpired($retryToken->access_token_expires_at ?? false)) {
+            if ($retryToken && $isUsable($retryToken)) {
                 $this->apiLogger->info('Token récupéré après échec refresh (rafraîchi par un autre process) pour ' . $organizationSlug);
                 return $retryToken;
             }
@@ -373,7 +468,7 @@ class ApiWrapper
      */
     public function getOrganizationForms(string $organizationSlug, array $formTypes = ['Donation', 'CrowdFunding']): array
     {
-        $tokenData = $this->getOrganizationAccessToken($organizationSlug);
+        $accessToken = $this->getOrganizationAccessToken($organizationSlug)->access_token;
 
         // Construire la query string manuellement car Guzzle sérialise les arrays
         // avec des indices PHP (formTypes[0]=...) que l'API HelloAsso ne supporte pas.
@@ -385,12 +480,12 @@ class ApiWrapper
         $queryParts[] = 'pageSize=50';
         $queryString = implode('&', $queryParts);
 
-        $response = $this->httpRequest('GET', "{$this->apiUrl}/organizations/{$organizationSlug}/forms?{$queryString}", [
+        $response = $this->callWithOrganizationAccessToken($organizationSlug, $accessToken, fn (string $token) => $this->httpRequest('GET', "{$this->apiUrl}/organizations/{$organizationSlug}/forms?{$queryString}", [
             'headers' => [
-                'Authorization' => 'Bearer ' . $tokenData->access_token,
+                'Authorization' => 'Bearer ' . $token,
                 'accept' => 'application/json',
             ],
-        ], "la récupération des formulaires pour {$organizationSlug}");
+        ], "la récupération des formulaires pour {$organizationSlug}"));
 
         $data = $this->decodeJsonResponse($response);
 
@@ -409,12 +504,10 @@ class ApiWrapper
     }
 
     /**
-     * Configure le domaine du client API pour une organisation donnée en utilisant un token d'accès valide.
-     *
-     * @param [type] $accessToken
-     * @return void
+     * Configure le domaine du client API partenaire avec le token global.
+     * Ne passer que par configureClientDomain(), qui ne l'appelle qu'à la génération du token global.
      */
-    public function setClientDomain(string $accessToken): void
+    private function setClientDomain(string $accessToken): void
     {
         $this->httpRequest('PUT', "{$this->apiUrl}/partners/me/api-clients", [
             'body' => json_encode(["Domain" => $this->webSiteDomain]),
@@ -438,7 +531,7 @@ class ApiWrapper
         $token->access_token = $tokenData['access_token'];
         $token->refresh_token = $tokenData['refresh_token'];
         $token->organization_slug = $organizationSlug;
-        $token->access_token_expires_at = (new DateTime())->add(new DateInterval('PT28M'));
+        $token->access_token_expires_at = (new DateTime())->add(new DateInterval(self::ORGANIZATION_ACCESS_TOKEN_LIFETIME));
         $token->refresh_token_expires_at = (new DateTime())->add(new DateInterval('P28D'));
 
         if ($existingToken === null) {
@@ -546,14 +639,14 @@ class ApiWrapper
         $accessToken = $this->requireOrganizationAccessToken($organizationSlug);
 
         do {
-            $formOrdersData = $this->getDonationFormOrders(
+            $formOrdersData = $this->callWithOrganizationAccessToken($organizationSlug, $accessToken, fn (string $token) => $this->getDonationFormOrders(
                 $organizationSlug,
                 $formSlug,
-                $accessToken,
+                $token,
                 $continuationToken,
                 $formType,
                 $from
-            );
+            ));
 
             if (!isset($formOrdersData['data'])) {
                 break;
@@ -620,7 +713,7 @@ class ApiWrapper
                 || str_contains($e->getMessage(), 'expired')
                 || $e->getCode() === 401;
             if ($isTokenError) {
-                throw new Exception('Votre token d\'accès pour l\'organisation ' . $organizationSlug . ' est expiré ou invalide. Veuillez vous reconnecter pour renouveler votre token.', 401, $e);
+                throw $this->invalidOrganizationTokenException($organizationSlug, $e);
             }
             throw new Exception('Erreur lors de la récupération du token pour l\'organisation ' . $organizationSlug . ' : ' . $e->getMessage(), 0, $e);
         }
@@ -630,6 +723,72 @@ class ApiWrapper
         }
 
         return $organizationAccessToken->access_token;
+    }
+
+    /**
+     * Exécute un appel API avec le token d'accès d'une organisation. Si HelloAsso refuse ce token (401)
+     * alors qu'il n'a pas expiré localement, le rafraîchit et réessaie une seule fois, au lieu d'attendre
+     * son expiration locale (jusqu'à 28 minutes d'erreurs sur chaque poll des widgets).
+     *
+     * @param string $accessToken Mis à jour avec le nouveau token, pour les pages suivantes d'une pagination
+     * @param callable(string): mixed $call Reçoit le token d'accès à utiliser
+     * @throws Exception Code 401 si le token reste refusé ou ne peut pas être rafraîchi (l'association doit se reconnecter)
+     */
+    private function callWithOrganizationAccessToken(string $organizationSlug, string &$accessToken, callable $call): mixed
+    {
+        try {
+            return $call($accessToken);
+        } catch (Exception $e) {
+            if (!$this->isUnauthorized($e)) {
+                throw $e;
+            }
+            $unauthorized = $e;
+        }
+
+        $storedToken = $this->accessTokenRepository->selectBySlug($organizationSlug);
+        if ($storedToken !== null && $storedToken->access_token === $accessToken && $this->isRecentlyIssued($storedToken)) {
+            throw $this->invalidOrganizationTokenException($organizationSlug, $unauthorized);
+        }
+
+        $this->apiLogger->warning("Token de {$organizationSlug} refusé par HelloAsso avant son expiration : rafraîchissement, puis nouvel essai.");
+
+        try {
+            $accessToken = $this->lockAndRefreshOrganizationAccessToken($organizationSlug, $accessToken)->access_token;
+        } catch (Exception $e) {
+            throw $this->invalidOrganizationTokenException($organizationSlug, $e);
+        }
+
+        try {
+            return $call($accessToken);
+        } catch (Exception $e) {
+            if ($this->isUnauthorized($e)) {
+                throw $this->invalidOrganizationTokenException($organizationSlug, $e);
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Indique si un token d'organisation a été obtenu il y a moins de FORCED_REFRESH_MIN_TOKEN_AGE.
+     * La date d'obtention se déduit de l'expiration, que l'app fixe à l'obtention + ORGANIZATION_ACCESS_TOKEN_LIFETIME.
+     */
+    private function isRecentlyIssued(AccessToken $token): bool
+    {
+        if (!$token->access_token_expires_at) {
+            return false;
+        }
+
+        $issuedAt = (is_string($token->access_token_expires_at)
+            ? new DateTime($token->access_token_expires_at)
+            : clone $token->access_token_expires_at
+        )->sub(new DateInterval(self::ORGANIZATION_ACCESS_TOKEN_LIFETIME));
+
+        return $issuedAt > (new DateTime())->sub(new DateInterval(self::FORCED_REFRESH_MIN_TOKEN_AGE));
+    }
+
+    private function invalidOrganizationTokenException(string $organizationSlug, Exception $previous): Exception
+    {
+        return new Exception('Votre token d\'accès pour l\'organisation ' . $organizationSlug . ' est expiré ou invalide. Veuillez vous reconnecter pour renouveler votre token.', 401, $previous);
     }
 
     /**
@@ -685,14 +844,14 @@ class ApiWrapper
         $accessToken = $this->requireOrganizationAccessToken($organizationSlug);
 
         do {
-            $formPaymentsData = $this->getFormPayments(
+            $formPaymentsData = $this->callWithOrganizationAccessToken($organizationSlug, $accessToken, fn (string $token) => $this->getFormPayments(
                 $organizationSlug,
                 $formSlug,
-                $accessToken,
+                $token,
                 $continuationToken,
                 $formType,
                 $from
-            );
+            ));
 
             if (!isset($formPaymentsData['data'])) {
                 break;
