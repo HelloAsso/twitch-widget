@@ -36,6 +36,18 @@ class Stream implements HasRight
         return trim($slug, " \t\n\r\0\x0B/");
     }
 
+    /**
+     * URL publique de la campagne HelloAsso du stream (collecte ou formulaire de don).
+     *
+     * @param string $haUrl site HelloAsso sans slash final (HA_URL, ex. https://www.helloasso.com)
+     */
+    public function getCampaignUrl(string $haUrl): string
+    {
+        $segment = $this->form_type === 'CrowdFunding' ? 'collectes' : 'formulaires';
+
+        return $haUrl . '/associations/' . $this->organization_slug . '/' . $segment . '/' . $this->form_slug;
+    }
+
     public function getStartDateTime(): ?\DateTimeImmutable
     {
         if (empty($this->start_date)) {
