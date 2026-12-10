@@ -27,6 +27,12 @@ class WidgetController
     /** Un stream est « en direct » si son widget de dons a été consulté il y a moins de 5 minutes (badge de l'admin). */
     private const LIVE_WINDOW_SECONDS = 300;
 
+    /**
+     * Tranche des logs « Stream actif » : un log par stream en direct et par tranche de 10 minutes, pour compter
+     * les streams en direct dans le temps sur Datadog (environ 6 logs par heure de live).
+     */
+    private const ACTIVITY_LOG_SLOT_SECONDS = 600;
+
     /** Durée pendant laquelle un don simulé peut encore s'afficher sur un widget d'alerte déjà ouvert. */
     private const TEST_ALERT_MAX_AGE_SECONDS = 120;
 
@@ -268,7 +274,7 @@ class WidgetController
 
         // Après la mise à jour seulement : si l'API échoue, le cache garde son ancienne date et chaque poll d'OBS
         // repasserait le critère des 5 minutes
-        $this->logStreamWentLive($charityStream, $lastConsultation);
+        $this->logStreamActivity($charityStream, $lastConsultation);
 
         return ['stream' => $charityStream, 'result' => [
             'amount' => $payments['amount'],
@@ -278,24 +284,41 @@ class WidgetController
     }
 
     /**
-     * Log info « Stream en direct » quand un stream devient actif : son widget de dons est consulté alors que
-     * la dernière consultation remonte à plus de 5 minutes (ou n'a jamais eu lieu). C'est le critère du badge
-     * « En direct » de l'admin (colonne Activité). Un seul log par passage en direct, pas un par appel d'OBS.
+     * Logs d'activité d'un stream, à chaque rafraîchissement du widget de dons :
+     * - « Stream en direct » quand le stream devient actif : la dernière consultation remonte à plus de 5 minutes
+     *   (ou n'a jamais eu lieu). C'est le critère du badge « En direct » de l'admin (colonne Activité). Un seul log
+     *   par passage en direct, pas un par appel d'OBS.
+     * - « Stream actif » ensuite, une fois par tranche de 10 minutes tant que le stream reste en direct.
      *
      * @param ?string $lastConsultation cache_updated_at du widget de dons avant cette consultation
      */
-    private function logStreamWentLive(Stream $stream, ?string $lastConsultation): void
+    private function logStreamActivity(Stream $stream, ?string $lastConsultation): void
     {
-        if (WidgetRepository::isRecent($lastConsultation, self::LIVE_WINDOW_SECONDS)) {
+        if (!WidgetRepository::isRecent($lastConsultation, self::LIVE_WINDOW_SECONDS)) {
+            $this->logger->info('Stream en direct', $this->streamLogContext($stream) + ['last_activity' => $lastConsultation]);
             return;
         }
 
-        $this->logger->info('Stream en direct', [
+        if (WidgetRepository::isInNewTimeSlot($lastConsultation, self::ACTIVITY_LOG_SLOT_SECONDS, time())) {
+            $this->logger->info('Stream actif', $this->streamLogContext($stream));
+        }
+    }
+
+    /**
+     * Contexte des logs d'activité d'un stream. app_url et campaign_url servent aux liens du dashboard Datadog
+     * (widgets, page d'admin et campagne HelloAsso du stream).
+     */
+    private function streamLogContext(Stream $stream): array
+    {
+        return [
             'stream_guid' => $stream->guid,
+            'stream_title' => $stream->title,
             'organization_slug' => $stream->organization_slug,
             'form_slug' => $stream->form_slug,
-            'last_activity' => $lastConsultation,
-        ]);
+            'form_type' => $stream->form_type,
+            'campaign_url' => $stream->getCampaignUrl($_SERVER['HA_URL'] ?? ''),
+            'app_url' => $_SERVER['WEBSITE_DOMAIN'] ?? '',
+        ];
     }
 
     // ── Event donation: shared logic ─────────────────────────────

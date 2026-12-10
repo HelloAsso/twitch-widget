@@ -1152,6 +1152,15 @@ class WidgetControllerTest extends TestCase
         ));
     }
 
+    /** @return list<\Monolog\LogRecord> */
+    private function activeLogRecords(): array
+    {
+        return array_values(array_filter(
+            $this->logHandler->getRecords(),
+            fn ($record) => $record->message === 'Stream actif'
+        ));
+    }
+
     /** Stream « live-guid » dont le widget de dons a ce cache (null : jamais consulté ou cache vidé). */
     private function stubLiveStream(?array $cache, bool $testMode = false): void
     {
@@ -1186,6 +1195,46 @@ class WidgetControllerTest extends TestCase
         $this->assertSame('test-org', $records[0]->context['organization_slug']);
         $this->assertSame('test-form', $records[0]->context['form_slug']);
         $this->assertNull($records[0]->context['last_activity']);
+    }
+
+    public function testWidgetDonationFetchLogsStreamLinksForDashboard(): void
+    {
+        $server = $_SERVER;
+        $_SERVER['HA_URL'] = 'https://www.helloasso.com';
+        $_SERVER['WEBSITE_DOMAIN'] = 'https://stream.helloasso.com';
+
+        try {
+            $this->fetchDonationWithCache(null);
+        } finally {
+            $_SERVER = $server;
+        }
+
+        $context = $this->liveLogRecords()[0]->context;
+        $this->assertSame('Stream live-guid', $context['stream_title']);
+        $this->assertSame('Donation', $context['form_type']);
+        $this->assertSame('https://www.helloasso.com/associations/test-org/formulaires/test-form', $context['campaign_url']);
+        $this->assertSame('https://stream.helloasso.com', $context['app_url']);
+    }
+
+    public function testWidgetDonationFetchDoesNotLogStreamActiveWhenStreamGoesLive(): void
+    {
+        $this->fetchDonationWithCache(null);
+
+        $this->assertCount(1, $this->liveLogRecords());
+        $this->assertCount(0, $this->activeLogRecords());
+    }
+
+    public function testWidgetDonationFetchDoesNotLogStreamActiveTwiceInSameTimeSlot(): void
+    {
+        // Déjà en direct et déjà consulté dans la tranche de 10 minutes en cours
+        $this->fetchDonationWithCache([
+            'amount' => 1000,
+            'payments_continuation_token' => 'tok',
+            '_cache_updated_at' => (new \DateTime())->format('Y-m-d H:i:s.u'),
+        ]);
+
+        $this->assertCount(0, $this->liveLogRecords());
+        $this->assertCount(0, $this->activeLogRecords());
     }
 
     public function testWidgetDonationFetchLogsStreamWentLiveAfterMoreThanFiveMinutes(): void

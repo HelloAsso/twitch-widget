@@ -33,6 +33,31 @@ class StreamTest extends TestCase
         $this->assertSame('2026-10-21T18:00:00+00:00', $date->setTimezone(new \DateTimeZone('UTC'))->format('c'));
     }
 
+    public function testGetCampaignUrlForDonationForm(): void
+    {
+        $stream = new Stream();
+        $stream->organization_slug = 'mon-asso';
+        $stream->form_slug = 'mon-formulaire';
+
+        $this->assertSame(
+            'https://www.helloasso.com/associations/mon-asso/formulaires/mon-formulaire',
+            $stream->getCampaignUrl('https://www.helloasso.com')
+        );
+    }
+
+    public function testGetCampaignUrlForCrowdFunding(): void
+    {
+        $stream = new Stream();
+        $stream->organization_slug = 'mon-asso';
+        $stream->form_slug = 'ma-collecte';
+        $stream->form_type = 'CrowdFunding';
+
+        $this->assertSame(
+            'https://www.helloasso.com/associations/mon-asso/collectes/ma-collecte',
+            $stream->getCampaignUrl('https://www.helloasso.com')
+        );
+    }
+
     public function testNormalizeSlugKeepsCleanSlug(): void
     {
         $this->assertSame('mon-formulaire', Stream::normalizeSlug('mon-formulaire'));

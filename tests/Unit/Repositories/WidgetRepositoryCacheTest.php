@@ -76,6 +76,19 @@ class WidgetRepositoryCacheTest extends TestCase
         $this->assertFalse(WidgetRepository::isRecent((new DateTime('-10 minutes'))->format('Y-m-d H:i:s.u'), 300));
     }
 
+    public function testIsInNewTimeSlot(): void
+    {
+        // 1 800 000 000 est un multiple de 600 : début d'une tranche de 10 minutes
+        $slotStart = 1_800_000_000;
+        $at = fn (int $timestamp) => (new DateTime('@' . $timestamp))
+            ->setTimezone(new \DateTimeZone(date_default_timezone_get()))
+            ->format('Y-m-d H:i:s.u');
+
+        $this->assertTrue(WidgetRepository::isInNewTimeSlot(null, 600, $slotStart));
+        $this->assertFalse(WidgetRepository::isInNewTimeSlot($at($slotStart + 10), 600, $slotStart + 590));
+        $this->assertTrue(WidgetRepository::isInNewTimeSlot($at($slotStart - 10), 600, $slotStart + 5));
+    }
+
     public function testIsCacheFresh(): void
     {
         $this->assertFalse($this->repository->isCacheFresh(null, 30));

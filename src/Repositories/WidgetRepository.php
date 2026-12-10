@@ -187,6 +187,20 @@ class WidgetRepository
     }
 
     /**
+     * Indique si l'instant $now tombe dans une autre tranche de $slotSeconds secondes que $timestamp.
+     * Les tranches sont alignées sur l'horloge (ex. :00, :10, :20 pour 10 minutes), comme les intervalles
+     * des graphes Datadog.
+     */
+    public static function isInNewTimeSlot(?string $timestamp, int $slotSeconds, int $now): bool
+    {
+        if ($timestamp === null) {
+            return true;
+        }
+
+        return intdiv($now, $slotSeconds) !== intdiv((new \DateTime($timestamp))->getTimestamp(), $slotSeconds);
+    }
+
+    /**
      * Vide les caches (montant, jetons de continuation) d'un stream et de l'event auquel il est lié.
      * À appeler quand les paramètres de récupération des commandes changent (ex. date de début).
      * cache_updated_at est conservé : c'est la date de dernière consultation du widget (log « Stream en direct »).
