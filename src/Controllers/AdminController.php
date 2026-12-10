@@ -452,8 +452,7 @@ class AdminController
             $availableEvents = $this->eventRepository->selectListByUser($user);
         }
 
-        $formTypeUrlSegment = ($charityStream->form_type === 'CrowdFunding') ? 'collectes' : 'formulaires';
-        $donationUrl = $_SERVER['HA_URL'] . '/associations/' . $charityStream->organization_slug . '/' . $formTypeUrlSegment . '/' . $charityStream->form_slug;
+        $donationUrl = $charityStream->getCampaignUrl($_SERVER['HA_URL']);
         $routeParser = RouteContext::fromRequest($request)->getRouteParser();
 
         $isStreamOwner = $user->role === 'ADMIN' || $this->userRepository->isOwner($user, $charityStream);
