@@ -240,6 +240,28 @@ La barre de don est générée de la même façon, avec une hauteur de `80px` (`
 
 > 💡 Vous pouvez aussi utiliser directement l'URL de n'importe quel widget dans une iframe.
 
+### Dans un email
+
+Un email ne peut contenir ni iframe ni JavaScript : les widgets ne s'y affichent pas. Pour le **widget carte de don**, HelloAsso Stream fournit à la place une **image du compteur**, redessinée à chaque ouverture de l'email.
+
+Un **code HTML prêt à copier** est disponible sous le code iframe, dans la page de configuration du widget carte (stream et événement). Collez-le dans le mode HTML de votre outil d'emailing :
+
+```html
+<a href="https://www.helloasso.com/associations/mon-asso/formulaires/mon-formulaire">
+  <img src="https://votre-domaine.com/widget-stream-card/GUID/image.png"
+       alt="Suivre l’avancement de la collecte" width="600"
+       style="display:block;width:100%;max-width:600px;height:auto;border:0;">
+</a>
+```
+
+L'image reprend le **tag, le titre et les couleurs** du widget carte, avec le montant collecté (montant de départ compris), la jauge vers l'objectif actif, le pourcentage et le nombre de donateurs. Sans objectif défini, la jauge n'est pas affichée. La photo de la carte n'est pas reprise.
+
+Bon à savoir :
+- **Mise à jour à 30 secondes près** : l'image est mise en cache 30 secondes côté serveur, comme les données des widgets.
+- **Tous les lecteurs ne la rafraîchissent pas** : Apple Mail (protection de la vie privée) télécharge les images dès la réception, et Gmail passe par un proxy qui peut les garder en cache. Une partie des lecteurs peut donc voir le montant de l'envoi plutôt que celui de l'ouverture.
+- **Images bloquées** : Outlook et d'autres clients masquent les images par défaut. Le texte alternatif (`alt`) et le lien autour de l'image restent alors visibles.
+- **Pour un événement**, l'image additionne les streams rattachés. Remplacez le lien du code par celui de votre page de collecte.
+
 ---
 
 ## 7. Mode test
@@ -361,4 +383,8 @@ Oui, c'est précisément le rôle des événements. Chaque stream est lié à un
 ### Puis-je utiliser le widget carte de don sur mon site web ?
 
 Oui. Utilisez le **code iframe** fourni dans la page de configuration du widget carte, ou copiez directement l'URL du widget dans une iframe personnalisée.
+
+### Puis-je mettre le compteur dans un email ?
+
+Oui, mais pas avec une iframe : les clients mail la suppriment. Utilisez le **code HTML pour email** fourni sous le code iframe : il affiche une image du compteur mise à jour à chaque ouverture. Voir [Dans un email](#dans-un-email).
 

@@ -13,6 +13,8 @@ use App\Repositories\StreamDonationHistoryRepository;
 use App\Repositories\StreamRepository;
 use App\Repositories\WidgetRepository;
 use App\Services\ApiWrapper;
+use App\Services\CounterImageCache;
+use App\Services\CounterImageRenderer;
 use Exception;
 use Monolog\Level;
 use Monolog\Logger;
@@ -51,6 +53,8 @@ class WidgetController
         private GoalRepository $goalRepository,
         private StreamDonationHistoryRepository $donationHistoryRepository,
         private Logger $logger,
+        private CounterImageRenderer $counterImageRenderer,
+        private CounterImageCache $counterImageCache,
     ) {
         $this->cacheTtl = (int) ($_SERVER['WIDGET_CACHE_TTL'] ?? 30);
     }
@@ -890,6 +894,163 @@ class WidgetController
         } catch (Exception $e) {
             return $this->jsonError($response, 'Impossible de récupérer les données.', 500);
         }
+    }
+
+    // ── Image du compteur (pour les emails) ──────────────────────
+
+    /**
+     * Compteur d'un stream en PNG : un email ne peut embarquer ni iframe ni JS, il charge cette image à l'ouverture.
+     */
+    public function widgetStreamCardImage(Request $request, Response $response, array $args): Response
+    {
+        $streamGuid = $args['id'] ?? '';
+
+        return $this->cardImageResponse($response, 'stream:' . $streamGuid, fn () => $this->loadStreamCardImageData($streamGuid));
+    }
+
+    /**
+     * Compteur d'un événement en PNG (somme de ses streams).
+     */
+    public function widgetEventCardImage(Request $request, Response $response, array $args): Response
+    {
+        $eventGuid = $args['id'] ?? '';
+
+        return $this->cardImageResponse($response, 'event:' . $eventGuid, fn () => $this->loadEventCardImageData($eventGuid));
+    }
+
+    /**
+     * Sert l'image du compteur, depuis le cache disque s'il est frais.
+     *
+     * Le cache est consulté avant toute lecture en base : un email envoyé à plusieurs milliers de personnes
+     * provoque une rafale d'ouvertures. Un échec de l'API n'arrive jamais jusqu'au lecteur du mail (image cassée) :
+     * `$loadData` retombe sur le dernier montant connu.
+     *
+     * @param callable(): ?array $loadData Données de l'image, null si le stream ou l'événement n'existe pas
+     */
+    private function cardImageResponse(Response $response, string $cacheKey, callable $loadData): Response
+    {
+        $png = $this->counterImageCache->get($cacheKey, $this->cacheTtl);
+
+        if ($png === null) {
+            try {
+                $data = $loadData();
+                if ($data === null) {
+                    return $response->withStatus(404);
+                }
+
+                $png = $this->counterImageRenderer->render(
+                    $data['amount'],
+                    $data['goal'],
+                    $data['donors'],
+                    $data['allGoalsReached'],
+                    $data['title'],
+                    $data['style'],
+                );
+            } catch (\Throwable $e) {
+                error_log('[WidgetCardImage] Erreur pour ' . $cacheKey . ' : ' . $e->getMessage());
+                return $response->withStatus(500);
+            }
+
+            $this->counterImageCache->put($cacheKey, $png);
+        }
+
+        $response->getBody()->write($png);
+
+        // Même durée que le cache des données : le client mail (ou son proxy) redemande l'image au bout de ce délai
+        return $response
+            ->withHeader('Content-Type', 'image/png')
+            ->withHeader('Cache-Control', 'public, max-age=' . $this->cacheTtl)
+            ->withHeader('X-Content-Type-Options', 'nosniff');
+    }
+
+    private function loadStreamCardImageData(string $streamGuid): ?array
+    {
+        $stream = $streamGuid !== '' ? $this->streamRepository->selectByGuid($streamGuid) : null;
+        if (!$stream) {
+            return null;
+        }
+
+        try {
+            $data = $this->fetchStreamCardData($streamGuid);
+            $amount = (int) $data['amount'];
+            $donors = (int) $data['donors'];
+        } catch (Exception $e) {
+            // Token invalide ou erreur API : dernier montant en cache, ou image sans chiffres s'il n'y en a pas
+            error_log('[WidgetCardImage] Erreur API pour stream ' . $streamGuid . ' : ' . $e->getMessage());
+            $cacheData = $this->widgetRepository->selectStreamCardWidgetCacheData($stream);
+            $amount = isset($cacheData['amount']) ? (int) $cacheData['amount'] : null;
+            $donors = (int) ($cacheData['donors'] ?? 0);
+        }
+
+        return $this->buildCardImageData(
+            $this->widgetRepository->selectCardWidgetByGuid($streamGuid, null),
+            $amount,
+            $donors,
+            $this->goalRepository->selectAmountsByStreamGuid($streamGuid),
+            (string) $stream->title,
+        );
+    }
+
+    private function loadEventCardImageData(string $eventGuid): ?array
+    {
+        $event = $eventGuid !== '' ? $this->eventRepository->selectByGuid($eventGuid) : null;
+        if (!$event) {
+            return null;
+        }
+
+        try {
+            $data = $this->fetchEventCardData($eventGuid);
+            $amount = (int) $data['amount'];
+            $donors = (int) $data['donors'];
+        } catch (Exception $e) {
+            error_log('[WidgetCardImage] Erreur API pour event ' . $eventGuid . ' : ' . $e->getMessage());
+            $cacheData = $this->widgetRepository->selectEventCardWidgetCacheData($event);
+            $amount = isset($cacheData['amount']) ? (int) $cacheData['amount'] : null;
+            $donors = (int) ($cacheData['donors'] ?? 0);
+        }
+
+        return $this->buildCardImageData(
+            $this->widgetRepository->selectCardWidgetByGuid(null, $eventGuid),
+            $amount,
+            $donors,
+            $this->goalRepository->selectAmountsByEventGuid($eventGuid),
+            (string) $event->title,
+        );
+    }
+
+    /**
+     * Données de l'image : montant et donateurs de départ du widget carte compris, objectif actif résolu comme dans
+     * les endpoints `/fetch`. Sans objectif défini, `goal` vaut 0 et l'image n'affiche pas de jauge.
+     *
+     * @param int[] $goals Objectifs en euros, triés
+     * @return array{amount: ?int, donors: int, goal: int, allGoalsReached: bool, title: string, style: WidgetCard}
+     */
+    private function buildCardImageData(?WidgetCard $card, ?int $amount, int $donors, array $goals, string $fallbackTitle): array
+    {
+        $goal = 0;
+        $allGoalsReached = false;
+
+        if ($amount !== null) {
+            $offset = $this->withCardStartOffset($card, $amount, $donors);
+            $amount = $offset['amount'];
+            $donors = $offset['donors'];
+
+            if (!empty($goals)) {
+                $goal = $this->resolveActiveGoal($goals, $amount);
+                $allGoalsReached = ($amount / 100) >= end($goals);
+            }
+        }
+
+        $style = $card ?? new WidgetCard();
+
+        return [
+            'amount' => $amount,
+            'donors' => $donors,
+            'goal' => $goal,
+            'allGoalsReached' => $allGoalsReached,
+            'title' => $style->title !== '' ? $style->title : $fallbackTitle,
+            'style' => $style,
+        ];
     }
 
     // ── Test mode: simulate donation ─────────────────────────────

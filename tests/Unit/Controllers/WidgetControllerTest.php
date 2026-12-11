@@ -18,6 +18,8 @@ use App\Repositories\StreamDonationHistoryRepository;
 use App\Repositories\StreamRepository;
 use App\Repositories\WidgetRepository;
 use App\Services\ApiWrapper;
+use App\Services\CounterImageCache;
+use App\Services\CounterImageRenderer;
 use Exception;
 use Monolog\Handler\TestHandler;
 use Monolog\Logger;
@@ -72,6 +74,8 @@ class WidgetControllerTest extends TestCase
             $this->goalRepository,
             $this->donationHistoryRepository,
             $this->logger,
+            $this->createMock(CounterImageRenderer::class),
+            $this->createMock(CounterImageCache::class),
         );
     }
 

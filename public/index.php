@@ -254,6 +254,9 @@ $app->get('/widget-stream-card/{id}', [WidgetController::class, 'widgetStreamCar
 $app->get('/widget-stream-card/{id}/fetch', [WidgetController::class, 'widgetStreamCardFetch'])->setName('app_stream_widget_card_fetch');
 $app->get('/widget-event-card/{id}', [WidgetController::class, 'widgetEventCard'])->setName('app_event_widget_card');
 $app->get('/widget-event-card/{id}/fetch', [WidgetController::class, 'widgetEventCardFetch'])->setName('app_event_widget_card_fetch');
+// Image PNG du compteur, à intégrer dans un email (ni iframe ni JS dans un mail)
+$app->get('/widget-stream-card/{id}/image.png', [WidgetController::class, 'widgetStreamCardImage'])->setName('app_stream_widget_card_image');
+$app->get('/widget-event-card/{id}/image.png', [WidgetController::class, 'widgetEventCardImage'])->setName('app_event_widget_card_image');
 
 $app->post('/widget-stream/{id}/simulate', [WidgetController::class, 'simulateStreamDonation'])->add(new AuthMiddleware())->setName('app_stream_simulate_donation');
 $app->post('/widget-event/{id}/simulate', [WidgetController::class, 'simulateEventDonation'])->add(new AuthMiddleware())->setName('app_event_simulate_donation');
