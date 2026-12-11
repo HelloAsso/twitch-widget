@@ -258,6 +258,7 @@ Key environment variables include:
 - Azure Blob Storage (BLOB_CONNECTION_STRING, BLOB_URL)
 - Email service (BREVO_API_KEY, optional MAIL_FROM_EMAIL / MAIL_FROM_NAME)
 - Application domain (WEBSITE_DOMAIN)
+- « Se connecter avec HelloAsso » (KEYCLOAK_ENABLED, KEYCLOAK_ISSUER_URL, KEYCLOAK_CLIENT_ID, KEYCLOAK_CLIENT_SECRET), voir ci-dessous
 - Widget cache TTL in seconds (WIDGET_CACHE_TTL, default: 30)
 - Logs (LOGLEVEL, LOG_OUTPUT, optionnellement LOG_MAX_LINE, LOG_PLAIN et DD_SERVICE / DD_ENV / DD_VERSION), voir [Logs et Datadog](#logs-et-datadog)
 
@@ -327,3 +328,14 @@ Le drain ne transmet que les logs applicatifs (`--kind LOG`, la valeur par défa
 Pour la même raison, un 401 sur ces routes (token expiré, déjà signalé dans l'admin) est loggé en `warning` et non en `error`.
 
 Les traces APM ne sont pas en place : `dd-trace-php` a besoin d'un agent Datadog joignable depuis Clever Cloud. Une fois l'APM activé avec `DD_LOGS_INJECTION=true`, `trace_id` et `span_id` sont ajoutés aux logs sans modifier ce code.
+
+### Connexion avec HelloAsso (Keycloak)
+
+Le formulaire email / mot de passe cohabite avec un bouton « Se connecter avec HelloAsso » (OpenID Connect, code d'autorisation + PKCE, realm `helloasso`). Il est **désactivé par défaut** (`KEYCLOAK_ENABLED=false`).
+
+- **Rôle de Keycloak** : identifier l'utilisateur. On lit l'ID token une fois (`sub`, `email`), puis la session PHP locale prend le relais : aucun token n'est conservé, « Déconnexion » ne ferme que la session locale. Les droits (`user_right`) et le rôle restent 100 % locaux.
+- **Première connexion** : si un compte local porte le même email, il est rattaché automatiquement (colonne `users.keycloak_sub`) ; sinon un compte sans aucun droit est créé. Ensuite l'utilisateur est identifié par `sub`, jamais par email. Si le compte local n'avait pas vérifié son email, son mot de passe est remplacé par un mot de passe aléatoire (voir `UserRepository::linkKeycloakAccount`).
+- **Refus** : plusieurs comptes locaux pour le même email, ou compte local déjà lié à un autre `sub` : la connexion est refusée et journalisée, à traiter à la main.
+- **L'email local n'est pas synchronisé** avec celui de HelloAsso : un écart est seulement journalisé (`user_id`, sans l'email).
+- **Configuration** : client Keycloak `stream` déclaré dans le repo `keycloak` (`stream-client.tf`), URL de retour `WEBSITE_DOMAIN/auth/keycloak/callback`. Le secret du client est généré par Keycloak (console admin : Clients > stream > Credentials) et se met dans les variables d'environnement Clever Cloud.
+- **Dev local** : `localhost:3000` n'est autorisé que sur le client sandbox (jamais prod), avec `KEYCLOAK_ISSUER_URL=https://connect.helloasso-sandbox.com/realms/helloasso`.

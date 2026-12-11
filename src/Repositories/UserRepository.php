@@ -119,6 +119,69 @@ class UserRepository
         return $stmt->fetch() ?: null;
     }
 
+    /**
+     * Tous les comptes locaux portant cet email : la colonne n'est pas unique en base,
+     * le rattachement Keycloak doit donc vérifier qu'il n'y en a qu'un.
+     *
+     * @return User[]
+     */
+    public function selectAllByEmail(string $email): array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM ' . $this->prefix . 'users WHERE email = ? ORDER BY id');
+        $stmt->execute([$email]);
+        $stmt->setFetchMode(PDO::FETCH_CLASS, User::class);
+        return $stmt->fetchAll();
+    }
+
+    public function selectByKeycloakSub(string $sub): ?User
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM ' . $this->prefix . 'users WHERE keycloak_sub = ?');
+        $stmt->execute([$sub]);
+        $stmt->setFetchMode(PDO::FETCH_CLASS, User::class);
+        return $stmt->fetch() ?: null;
+    }
+
+    /**
+     * Crée l'utilisateur d'une première connexion Keycloak.
+     * Le mot de passe local est aléatoire : l'utilisateur en choisit un via « Mot de passe oublié » s'il le souhaite.
+     */
+    public function insertFromKeycloak(string $email, string $sub): User
+    {
+        $stmt = $this->pdo->prepare('INSERT INTO ' . $this->prefix . 'users (email, password, email_verified, keycloak_sub) VALUES (:email, :password, 1, :sub)');
+        $stmt->execute([
+            ':email' => $email,
+            ':password' => password_hash(bin2hex(random_bytes(15)), PASSWORD_DEFAULT),
+            ':sub' => $sub,
+        ]);
+
+        return $this->selectById((int) $this->pdo->lastInsertId());
+    }
+
+    /**
+     * Rattache un compte local existant à une identité Keycloak.
+     *
+     * Si l'email du compte n'avait jamais été vérifié, quelqu'un d'autre a pu l'inscrire avec un mot de passe
+     * de son choix (pre-hijacking) : on le remplace par un mot de passe aléatoire, on invalide les tokens en
+     * cours et on marque l'email comme vérifié, la connexion Keycloak faisant foi. Un compte déjà vérifié
+     * garde son mot de passe.
+     */
+    public function linkKeycloakAccount(User $user, string $sub): User
+    {
+        if ((int) $user->email_verified === 1) {
+            $stmt = $this->pdo->prepare('UPDATE ' . $this->prefix . 'users SET keycloak_sub = :sub WHERE id = :id');
+            $stmt->execute([':sub' => $sub, ':id' => $user->id]);
+        } else {
+            $stmt = $this->pdo->prepare('UPDATE ' . $this->prefix . 'users SET keycloak_sub = :sub, password = :password, email_verified = 1, reset_token = NULL, reset_token_expires_at = NULL WHERE id = :id');
+            $stmt->execute([
+                ':sub' => $sub,
+                ':password' => password_hash(bin2hex(random_bytes(15)), PASSWORD_DEFAULT),
+                ':id' => $user->id,
+            ]);
+        }
+
+        return $this->selectById((int) $user->id);
+    }
+
     public function selectAll(): array
     {
         $stmt = $this->pdo->query('SELECT id, email, role, email_verified, creation_date FROM ' . $this->prefix . 'users ORDER BY creation_date DESC');

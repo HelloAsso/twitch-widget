@@ -24,12 +24,27 @@
 
 			<div class="ha-auth-card">
 				<h2>Connexion</h2>
-				<div class="ha-notice ha-notice--compact">
-					<p>
-						<strong>Connectez-vous avec votre compte HelloAsso Stream.</strong>
-						Ce compte est distinct de votre compte HelloAsso : vos identifiants HelloAsso ne fonctionneront pas ici.
-					</p>
-				</div>
+				{% if keycloakEnabled %}
+					<a href="/auth/keycloak" class="btn btn-primary w-100">Se connecter avec HelloAsso</a>
+					<div class="d-flex align-items-center gap-2 my-3">
+						<hr class="flex-grow-1 m-0">
+						<span>ou</span>
+						<hr class="flex-grow-1 m-0">
+					</div>
+					<div class="ha-notice ha-notice--compact">
+						<p>
+							<strong>Vous avez déjà un compte HelloAsso Stream ?</strong>
+							Connectez-vous avec votre email et votre mot de passe Stream, ou avec votre compte HelloAsso : s'il utilise la même adresse email, les deux comptes sont rattachés automatiquement.
+						</p>
+					</div>
+				{% else %}
+					<div class="ha-notice ha-notice--compact">
+						<p>
+							<strong>Connectez-vous avec votre compte HelloAsso Stream.</strong>
+							Ce compte est distinct de votre compte HelloAsso : vos identifiants HelloAsso ne fonctionneront pas ici.
+						</p>
+					</div>
+				{% endif %}
 				<form action="/login" method="POST">
 					<div class="form-group">
 						<label for="email">Email</label>
@@ -40,7 +55,7 @@
 						<input type="password" class="form-control" id="password" name="password" autocomplete="current-password" required>
 					</div>
 					<a href="/forgot_password" class="align-self-start">Mot de passe oublié ?</a>
-					<button type="submit" class="btn btn-primary w-100 mt-2">Se connecter</button>
+					<button type="submit" class="btn {{ keycloakEnabled ? 'btn-secondary' : 'btn-primary' }} w-100 mt-2">Se connecter</button>
 				</form>
 				<div class="ha-auth-card__links">
 					<span>Pas encore de compte pour votre association ?</span>
@@ -72,6 +87,18 @@
 
 	{% if email_verify_error %}
 		{% include '_toast.html.twig' with { type: 'error', title: 'Erreur', body: 'Le lien de vérification est invalide ou a expiré.' } %}
+	{% endif %}
+
+	{% if keycloak_error %}
+		{% include '_toast.html.twig' with { type: 'error', title: 'Connexion impossible', body: "La connexion avec HelloAsso a échoué. Réessayez, ou connectez-vous avec votre email et votre mot de passe." } %}
+	{% endif %}
+
+	{% if keycloak_no_email %}
+		{% include '_toast.html.twig' with { type: 'error', title: 'Email manquant', body: "Votre compte HelloAsso n'a pas d'adresse email. Ajoutez-en une sur HelloAsso, puis réessayez." } %}
+	{% endif %}
+
+	{% if keycloak_account_conflict %}
+		{% include '_toast.html.twig' with { type: 'error', title: 'Compte à vérifier', body: "Un compte HelloAsso Stream existe déjà pour cette adresse mais il est lié à un autre compte HelloAsso. Contactez helloasso.stream@helloasso.org." } %}
 	{% endif %}
 
 	{% if email_not_verified %}

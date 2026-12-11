@@ -4,12 +4,21 @@
 	<section class="container ha-auth-page">
 		<div class="ha-auth-card">
 			<h2>Créer un compte</h2>
+			{% if keycloakEnabled %}
+				<div class="ha-notice ha-notice--compact">
+					<p>
+						<strong>Vous avez déjà un compte HelloAsso ?</strong>
+						<a href="/auth/keycloak">Connectez-vous avec HelloAsso</a> : votre espace Stream est créé automatiquement, sans mot de passe à choisir.
+					</p>
+				</div>
+			{% else %}
 				<div class="ha-notice ha-notice--compact">
 					<p>
 						<strong>Vous créez un compte HelloAsso Stream.</strong>
 						Il est distinct de votre compte HelloAsso : même si vous en avez déjà un, vous devez créer ce compte séparément.
 					</p>
 				</div>
+			{% endif %}
 			<form action="/register" method="POST" id="registerForm" novalidate>
 				<div class="form-group">
 					<label for="email">Email</label>
