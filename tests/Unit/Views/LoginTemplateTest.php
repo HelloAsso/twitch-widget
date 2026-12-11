@@ -32,7 +32,7 @@ class LoginTemplateTest extends TestCase
         $html = $this->render('index.html.twig', ['keycloakEnabled' => true]);
 
         $this->assertStringContainsString('href="/auth/keycloak"', $html);
-        $this->assertStringContainsString('Se connecter avec HelloAsso', $html);
+        $this->assertStringContainsString('Se connecter ou s’inscrire avec HelloAsso', $html);
         $this->assertStringContainsString('action="/login"', $html, 'le formulaire email / mot de passe reste disponible');
         $this->assertStringNotContainsString('Ce compte est distinct de votre compte HelloAsso', $html);
     }
@@ -60,13 +60,24 @@ class LoginTemplateTest extends TestCase
         $this->assertStringNotContainsString('id="liveToast"', $this->render('index.html.twig', ['keycloakEnabled' => true]));
     }
 
+    public function testOneButtonSignsInOrSignsUpWithHelloAsso(): void
+    {
+        $html = $this->render('index.html.twig', ['keycloakEnabled' => true]);
+
+        $this->assertStringContainsString('Connexion ou inscription', $html);
+        $this->assertStringContainsString('Se connecter ou s’inscrire avec HelloAsso', $html);
+        $this->assertStringContainsString('Vous n’en avez pas encore&nbsp;? Vous pourrez le créer à l’étape suivante.', $html);
+        $this->assertSame(1, substr_count($html, 'btn-primary'), 'un seul bouton primaire vert dans la carte');
+    }
+
     public function testEmailLoginIsHiddenBehindADisclosureWhenKeycloakIsEnabled(): void
     {
         $html = $this->render('index.html.twig', ['keycloakEnabled' => true]);
 
-        $this->assertMatchesRegularExpression('#<details class="mt-4" >#', $html, 'fermé par défaut');
-        $this->assertStringContainsString('<summary class="small text-muted">Compte Stream avec email et mot de passe</summary>', $html);
-        $this->assertLessThan(strpos($html, '<details'), strpos($html, 'Se connecter avec HelloAsso'), 'le bouton HelloAsso passe avant');
+        $this->assertMatchesRegularExpression('#<details >#', $html, 'fermé par défaut');
+        $this->assertStringContainsString('<summary class="small">J’ai un compte Stream avec un email et un mot de passe</summary>', $html);
+        $this->assertStringNotContainsString('text-muted', $html, 'le gris #888C8F ne porte pas de texte courant');
+        $this->assertLessThan(strpos($html, '<details'), strpos($html, 'Se connecter ou s’inscrire avec HelloAsso'), 'le bouton HelloAsso passe avant');
         $this->assertLessThan(strpos($html, 'action="/login"'), strpos($html, '<details'), 'le formulaire est dans le bloc replié');
         $this->assertStringContainsString('btn btn-secondary w-100 mt-2', $html);
     }
@@ -76,7 +87,7 @@ class LoginTemplateTest extends TestCase
     {
         $html = $this->render('index.html.twig', ['keycloakEnabled' => true, $flashKey => [true]]);
 
-        $this->assertMatchesRegularExpression('#<details class="mt-4" open>#', $html);
+        $this->assertMatchesRegularExpression('#<details open>#', $html);
     }
 
     public static function failedEmailLogins(): array
