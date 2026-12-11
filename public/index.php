@@ -5,6 +5,7 @@ require __DIR__ . '/../vendor/autoload.php';
 
 use App\Controllers\ApiController;
 use App\Controllers\HomeController;
+use App\Controllers\KeycloakLoginController;
 use App\Controllers\LoginController;
 use App\Controllers\AdminController;
 use App\Controllers\WidgetController;
@@ -25,6 +26,7 @@ use App\Repositories\UserRepository;
 use App\Repositories\WidgetRepository;
 use App\Services\ApiWrapper;
 use App\Services\BrevoMailer;
+use App\Services\KeycloakAuth;
 use App\Services\Mailer;
 use DI\Container;
 use MicrosoftAzure\Storage\Blob\BlobRestProxy;
@@ -116,6 +118,18 @@ $container->set(FileManager::class, function () {
     return new FileManager($storage, $_SERVER['BLOB_URL']);
 });
 
+// « Se connecter avec HelloAsso » : désactivé tant que KEYCLOAK_ENABLED n'est pas vrai et que le client n'est pas configuré.
+$container->set(KeycloakAuth::class, function () {
+    return new KeycloakAuth(
+        new \GuzzleHttp\Client(['timeout' => 5, 'connect_timeout' => 3]),
+        $_SERVER['KEYCLOAK_ISSUER_URL'] ?? '',
+        $_SERVER['KEYCLOAK_CLIENT_ID'] ?? 'stream',
+        $_SERVER['KEYCLOAK_CLIENT_SECRET'] ?? '',
+        rtrim($_SERVER['WEBSITE_DOMAIN'] ?? '', '/') . '/auth/keycloak/callback',
+        filter_var($_SERVER['KEYCLOAK_ENABLED'] ?? false, FILTER_VALIDATE_BOOLEAN),
+    );
+});
+
 $container->set(Mailer::class, function () {
     return new BrevoMailer(
         new \GuzzleHttp\Client(),
@@ -125,7 +139,7 @@ $container->set(Mailer::class, function () {
     );
 });
 
-$container->set(Twig::class, function (): Twig {
+$container->set(Twig::class, function ($c): Twig {
     $twig = Twig::create(__DIR__ . '/../src/views', ['cache' => false]);
     $twig->addExtension(new IntlExtension());
     // Charge manifest
@@ -158,6 +172,7 @@ $container->set(Twig::class, function (): Twig {
 
     $twig->getEnvironment()->addGlobal('appVersion', $_SERVER['APP_VERSION'] ?? null);
     $twig->getEnvironment()->addGlobal('sessionUser', $_SESSION['user'] ?? null);
+    $twig->getEnvironment()->addGlobal('keycloakEnabled', $c->get(KeycloakAuth::class)->isEnabled());
     foreach (App\Services\HelloAssoLinks::asTwigGlobals() as $name => $value) {
         $twig->getEnvironment()->addGlobal($name, $value);
     }
@@ -213,6 +228,9 @@ $app->get('/',[HomeController::class, 'index'])->setName('app_index');
 $app->get('/register', [HomeController::class, 'register'])->setName('app_register');
 $app->get('/forgot_password', [HomeController::class, 'forgotPassword'])->setName('app_forgot_password');
 $app->get('/reset_password/{token}', [HomeController::class, 'resetPassword'])->setName('app_reset_password');
+
+$app->get('/auth/keycloak', [KeycloakLoginController::class, 'start'])->setName('app_keycloak_start');
+$app->get('/auth/keycloak/callback', [KeycloakLoginController::class, 'callback'])->setName('app_keycloak_callback');
 
 $app->post('/login', [LoginController::class, 'login'])->setName('app_login');
 $app->post('/register', [LoginController::class, 'register'])->setName('app_register_post');
