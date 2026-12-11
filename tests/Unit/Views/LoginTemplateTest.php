@@ -60,14 +60,49 @@ class LoginTemplateTest extends TestCase
         $this->assertStringNotContainsString('id="liveToast"', $this->render('index.html.twig', ['keycloakEnabled' => true]));
     }
 
-    public function testRegisterPageMentionsHelloAssoLoginWhenEnabled(): void
+    public function testEmailLoginIsHiddenBehindADisclosureWhenKeycloakIsEnabled(): void
     {
-        $enabled = $this->render('register.html.twig', ['keycloakEnabled' => true]);
-        $disabled = $this->render('register.html.twig');
+        $html = $this->render('index.html.twig', ['keycloakEnabled' => true]);
 
-        $this->assertStringContainsString('href="/auth/keycloak"', $enabled);
-        $this->assertStringNotContainsString('vous devez créer ce compte séparément', $enabled);
-        $this->assertStringNotContainsString('/auth/keycloak', $disabled);
-        $this->assertStringContainsString('vous devez créer ce compte séparément', $disabled);
+        $this->assertMatchesRegularExpression('#<details class="mt-4" >#', $html, 'fermé par défaut');
+        $this->assertStringContainsString('<summary class="small text-muted">Compte Stream avec email et mot de passe</summary>', $html);
+        $this->assertLessThan(strpos($html, '<details'), strpos($html, 'Se connecter avec HelloAsso'), 'le bouton HelloAsso passe avant');
+        $this->assertLessThan(strpos($html, 'action="/login"'), strpos($html, '<details'), 'le formulaire est dans le bloc replié');
+        $this->assertStringContainsString('btn btn-secondary w-100 mt-2', $html);
+    }
+
+    #[DataProvider('failedEmailLogins')]
+    public function testEmailLoginOpensItselfAfterAFailure(string $flashKey): void
+    {
+        $html = $this->render('index.html.twig', ['keycloakEnabled' => true, $flashKey => [true]]);
+
+        $this->assertMatchesRegularExpression('#<details class="mt-4" open>#', $html);
+    }
+
+    public static function failedEmailLogins(): array
+    {
+        return [
+            'mauvais identifiants' => ['login_failed'],
+            'email non vérifié' => ['email_not_verified'],
+        ];
+    }
+
+    public function testEmailLoginStaysVisibleWithoutKeycloak(): void
+    {
+        $html = $this->render('index.html.twig');
+
+        $this->assertStringNotContainsString('<details', $html);
+        $this->assertStringContainsString('action="/login"', $html);
+        $this->assertStringContainsString('btn btn-primary w-100 mt-2', $html);
+    }
+
+    public function testThereIsNoSelfRegistrationAnymore(): void
+    {
+        foreach ([[], ['keycloakEnabled' => true]] as $context) {
+            $html = $this->render('index.html.twig', $context);
+
+            $this->assertStringNotContainsString('/register', $html);
+            $this->assertStringNotContainsString('Créer un compte', $html);
+        }
     }
 }
