@@ -338,4 +338,4 @@ Le formulaire email / mot de passe cohabite avec un bouton « Se connecter avec 
 - **Refus** : plusieurs comptes locaux pour le même email, ou compte local déjà lié à un autre `sub` : la connexion est refusée et journalisée, à traiter à la main.
 - **L'email local n'est pas synchronisé** avec celui de HelloAsso : un écart est seulement journalisé (`user_id`, sans l'email).
 - **Configuration** : client Keycloak `stream` déclaré dans le repo `keycloak` (`stream-client.tf`), URL de retour `WEBSITE_DOMAIN/auth/keycloak/callback`. Le secret du client est généré par Keycloak (console admin : Clients > stream > Credentials) et se met dans les variables d'environnement Clever Cloud.
-- **Dev local** : `localhost:3000` n'est autorisé que sur les clients dev et sandbox (jamais prod), avec `KEYCLOAK_ISSUER_URL=https://connect.helloasso-sandbox.com/realms/helloasso`.
+- **Dev local** : `localhost:3000` n'est autorisé que sur le client sandbox (jamais prod), avec `KEYCLOAK_ISSUER_URL=https://connect.helloasso-sandbox.com/realms/helloasso`.
