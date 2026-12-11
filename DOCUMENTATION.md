@@ -6,7 +6,7 @@ HelloAsso Stream est un outil gratuit qui permet aux associations et aux streame
 
 ## Table des matières
 
-1. [Créer un compte et se connecter](#1-créer-un-compte-et-se-connecter)
+1. [Se connecter](#1-se-connecter)
 2. [Tableau de bord](#2-tableau-de-bord)
 3. [Gérer les événements](#3-gérer-les-événements)
 4. [Gérer les streams](#4-gérer-les-streams)
@@ -18,25 +18,19 @@ HelloAsso Stream est un outil gratuit qui permet aux associations et aux streame
 
 ---
 
-## 1. Créer un compte et se connecter
+## 1. Se connecter
 
-### Inscription
+### Avec votre compte HelloAsso
 
-1. Rendez-vous sur la page d'inscription.
-2. Renseignez votre **adresse email** et un **mot de passe**.
-3. Le mot de passe doit respecter les règles suivantes :
-   - Au moins **8 caractères**
-   - Au moins **une majuscule** et **une minuscule**
-   - Au moins **un chiffre**
-   - Au moins **un caractère spécial**
-4. Cliquez sur **S'inscrire**.
-5. Un **email de confirmation** est envoyé à votre adresse. Cliquez sur le lien pour activer votre compte.
+1. Rendez-vous sur la page d'accueil et cliquez sur **Se connecter avec HelloAsso**.
+2. Connectez-vous avec votre compte HelloAsso, ou créez-le si vous n'en avez pas encore.
+3. Votre espace Stream est créé automatiquement à la première connexion : il n'y a pas d'inscription séparée.
 
-> ℹ️ Le lien de vérification est valable **1 heure**. Si vous ne le recevez pas, vérifiez vos spams.
+> ℹ️ Si vous aviez déjà un compte Stream (par exemple parce qu'une association vous a invité) avec la **même adresse email** que votre compte HelloAsso, les deux sont rattachés automatiquement et vous retrouvez vos streams et événements.
 
-### Connexion
+### Avec un email et un mot de passe Stream
 
-Connectez-vous avec votre email et votre mot de passe. Si votre email n'a pas encore été vérifié, un nouvel email de confirmation vous sera renvoyé automatiquement.
+Réservé aux comptes Stream existants. Sur la page d'accueil, dépliez **Compte Stream avec email et mot de passe**, puis saisissez votre email et votre mot de passe. Si votre email n'a pas encore été vérifié, un nouvel email de confirmation vous sera renvoyé automatiquement.
 
 ### Mot de passe oublié
 

@@ -28,16 +28,6 @@ class HomeController
         return $this->view->render($response, 'index.html.twig', $messages);
     }
 
-    public function register(Request $request, Response $response): Response
-    {
-        if (isset($_SESSION['user'])) {
-            return $this->redirectToDashboard($response);
-        }
-
-        $messages = $this->messages->getMessages();
-        return $this->view->render($response, 'register.html.twig', $messages);
-    }
-
     public function forgotPassword(Request $request, Response $response): Response
     {
         return $this->view->render($response, 'password-forgot.html.twig');
