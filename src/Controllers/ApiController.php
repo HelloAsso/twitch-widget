@@ -36,7 +36,7 @@ class ApiController
             return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
         }
 
-        $stream = $this->streamRepository->insert($formSlug, $organizationSlug, $title, null, $formType);
+        $stream = $this->streamRepository->insert($formSlug, $organizationSlug, $title, null, $formType, true);
         $user = $this->userRepository->findOrCreate($ownerEmail);
         $this->userRepository->insertRight($user, $stream, null);
         $this->userRepository->insertResetToken($user);

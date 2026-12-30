@@ -42,7 +42,8 @@ class StreamRepositoryTest extends TestCase
             creation_date     DATETIME,
             last_update       DATETIME,
             is_test_mode      INTEGER DEFAULT 0,
-            test_amount       INTEGER DEFAULT 0
+            test_amount       INTEGER DEFAULT 0,
+            is_authorized     INTEGER NOT NULL DEFAULT 0
         )");
         $this->pdo->exec("CREATE TABLE {$this->prefix}user_right (
             id                INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -199,8 +200,26 @@ class StreamRepositoryTest extends TestCase
         $this->assertSame('yg', $stream->form_slug);
         $this->assertSame('mon-association', $stream->organization_slug);
 
+        $this->assertFalse((bool) $this->repository->selectByGuid($stream->guid)->is_authorized);
+
         $row = $this->pdo->query("SELECT form_slug, organization_slug FROM {$this->prefix}charity_stream")->fetch(PDO::FETCH_ASSOC);
         $this->assertSame(['form_slug' => 'yg', 'organization_slug' => 'mon-association'], $row);
+    }
+
+    // =====================================================================
+    // authorize() : seulement avec l'association du stream
+    // =====================================================================
+
+    public function testAuthorizeRequiresTheOrganizationOfTheStream(): void
+    {
+        $this->pdo->exec("INSERT INTO {$this->prefix}charity_stream (guid, organization_slug) VALUES ('g1', 'test-org'), ('g2', 'test-org')");
+
+        $this->repository->authorize('g1', 'autre-asso');
+        $this->assertFalse((bool) $this->repository->selectByGuid('g1')->is_authorized);
+
+        $this->repository->authorize('g1', 'test-org');
+        $this->assertTrue((bool) $this->repository->selectByGuid('g1')->is_authorized);
+        $this->assertFalse((bool) $this->repository->selectByGuid('g2')->is_authorized);
     }
 
     // =====================================================================

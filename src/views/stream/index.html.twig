@@ -153,7 +153,9 @@
 									<td>{{ stream.id | e }}</td>
 									<td>
 										{{ stream.title | e }}
-										{% if stream.organization_slug in invalidTokenSlugs %}
+										{% if not stream.is_authorized %}
+											<span class="badge text-bg-warning ms-1" data-bs-toggle="tooltip" data-bs-title="L'association n'a pas encore autorisé ce stream : les widgets n'affichent aucun don. Envoyez-lui le lien du bouton Autoriser.">À autoriser</span>
+										{% elseif stream.organization_slug in invalidTokenSlugs %}
 											<span class="badge text-bg-warning ms-1" data-bs-toggle="tooltip" data-bs-title="Autorisation de l'association expirée ou absente : les widgets ne fonctionneront pas. Renouvelez-la avec le bouton Autoriser.">Token invalide</span>
 										{% endif %}
 									</td>
@@ -162,7 +164,7 @@
 									<td onclick="event.stopPropagation()">
 										<div class="d-flex justify-content-end gap-2">
 											<a href="/admin/stream/{{ stream.guid }}/edit" class="btn btn-sm btn-secondary">Modifier</a>
-											<a href="/redirect_auth_page?organizationSlug={{ stream.organization_slug }}" class="btn btn-sm btn-secondary" data-bs-toggle="tooltip" data-bs-title="Lien d'autorisation à envoyer à un administrateur de l'association" target="_blank">Autoriser</a>
+											<a href="/redirect_auth_page?organizationSlug={{ stream.organization_slug | url_encode }}&amp;stream={{ stream.guid }}" class="btn btn-sm btn-secondary" data-bs-toggle="tooltip" data-bs-title="Lien d'autorisation à envoyer à un administrateur de l'association" target="_blank">Autoriser</a>
 											<form action="/admin/stream/{{ stream.guid }}/delete" method="POST">
 												<button type="submit" class="btn btn-sm btn-outline-danger" name="delete" onclick="confirmDelete(event)">Supprimer</button>
 											</form>

@@ -163,7 +163,9 @@
 									<td>{{ stream.id | e }}</td>
 									<td>
 										{{ stream.title | e }}
-										{% if stream.organization_slug in invalidTokenSlugs %}
+										{% if not stream.is_authorized %}
+											<span class="badge text-bg-warning ms-1" data-bs-toggle="tooltip" data-bs-title="L'association n'a pas encore autorisé ce stream : les widgets n'affichent aucun don. Envoyez-lui le lien Autoriser depuis le tableau de bord.">À autoriser</span>
+										{% elseif stream.organization_slug in invalidTokenSlugs %}
 											<span class="badge text-bg-warning ms-1" data-bs-toggle="tooltip" data-bs-title="Autorisation de l'association expirée ou absente : renouvelez-la depuis le tableau de bord.">Token invalide</span>
 										{% endif %}
 									</td>

@@ -233,20 +233,42 @@ class AdminController
         );
     }
 
+    /**
+     * Champ texte obligatoire d'un formulaire : null s'il est absent, vide ou trop long pour sa colonne.
+     */
+    private function requiredText(mixed $value, int $maxLength): ?string
+    {
+        $value = is_string($value) ? trim($value) : '';
+
+        return $value === '' || mb_strlen($value) > $maxLength ? null : $value;
+    }
+
+    /**
+     * Propriétaire d'un évènement ou d'un stream créé depuis l'admin.
+     * Seul un ADMIN peut créer pour quelqu'un d'autre : les autres utilisateurs créent pour eux-mêmes.
+     */
+    private function resolveOwner(User $user, array $data): User
+    {
+        if ($user->role !== 'ADMIN') {
+            return $user;
+        }
+
+        return $this->userRepository->findOrCreate($data['owner_email'] ?? $user->email);
+    }
+
     public function newEvent(Request $request, Response $response): Response
     {
         $user = $request->getAttribute('user');
         $data = $request->getParsedBody();
 
-        $ownerEmail = $data['owner_email'] ?? $user->email;
-
-        // Si l'utilisateur n'est pas admin, il crée l'évènement pour lui-même
-        if ($user->role !== 'ADMIN') {
-            $ownerEmail = $user->email;
+        $title = $this->requiredText($data['title'] ?? null, 500);
+        if ($title === null) {
+            $this->messages->addMessage('error', 'Le titre de l\'évènement est requis');
+            return $this->redirectToRoute($request, $response, 'app_admin_index', [], ['tab' => 'events']);
         }
 
-        $owner = $this->userRepository->findOrCreate($ownerEmail);
-        $event = $this->eventRepository->insert($data['title']);
+        $owner = $this->resolveOwner($user, $data);
+        $event = $this->eventRepository->insert($title);
         $this->userRepository->insertRight($owner, null, $event, true);
 
         $this->messages->addMessage('success', 'Évènement ajouté');
@@ -273,6 +295,11 @@ class AdminController
     {
         $user = $request->getAttribute('user');
         $event = $this->eventRepository->selectByUserAndGuid($user, $args['id']);
+        if (!$event) {
+            $this->messages->addMessage('error', 'Tu n\'as pas accès cet évènement');
+            return $this->redirectToRoute($request, $response, 'app_admin_index', [], ['tab' => 'events']);
+        }
+
         $donationGoalWidget = $this->widgetRepository->selectDonationWidgetByGuid(null, $event->guid);
         $cardWidget = $this->widgetRepository->selectCardWidgetByGuid(null, $event->guid);
         $streams = $this->streamRepository->selectListByEvent($event);
@@ -302,6 +329,10 @@ class AdminController
     {
         $user = $request->getAttribute('user');
         $event = $this->eventRepository->selectByUserAndGuid($user, $args['id']);
+        if (!$event) {
+            $this->messages->addMessage('error', 'Tu n\'as pas accès cet évènement');
+            return $this->redirectToRoute($request, $response, 'app_admin_index', [], ['tab' => 'events']);
+        }
 
         $body = $request->getParsedBody();
 
@@ -381,19 +412,28 @@ class AdminController
         $parentEvent = $data['parent_event'] ?? null;
         $parentStyle = isset($data['parent_style']);
 
-        $ownerEmail = $data['owner_email'] ?? $user->email;
-        if ($user->role !== 'ADMIN') {
-            $ownerEmail = $user->email;
+        $title = $this->requiredText($data['title'] ?? null, 500);
+        $formSlug = $this->requiredText($data['form_slug'] ?? null, 255);
+        $organizationSlug = $this->requiredText($data['organization_slug'] ?? null, 255);
+        if ($title === null || $formSlug === null || $organizationSlug === null) {
+            $this->messages->addMessage('error', 'Le titre, le formulaire et l\'association sont requis');
+            return $this->redirectToRoute($request, $response, 'app_admin_index', [], ['tab' => 'streams']);
         }
 
-        $owner = $this->userRepository->findOrCreate($ownerEmail);
+        $formType = in_array($data['form_type'] ?? null, ['Donation', 'CrowdFunding'], true) ? $data['form_type'] : 'Donation';
+
+        // Une association déjà connectée ne l'est pas pour tout le monde : si elle n'a jamais été liée à cet
+        // utilisateur, le stream attend qu'elle l'autorise avec son lien
+        $owner = $this->resolveOwner($user, $data);
+        $isAuthorized = $user->role === 'ADMIN'
+            || $this->userRepository->hasLinkedOrganization((int) $user->id, Stream::normalizeSlug($organizationSlug));
 
         $event = null;
         if (!empty($parentEvent)) {
             $event = $this->eventRepository->selectByUserAndId($user, $parentEvent);
         }
 
-        $stream = $this->streamRepository->insert($data['form_slug'], $data['organization_slug'], $data['title'], $event->id ?? null, $data['form_type'] ?? 'Donation');
+        $stream = $this->streamRepository->insert($formSlug, $organizationSlug, $title, $event->id ?? null, $formType, $isAuthorized);
         $this->userRepository->insertRight($owner, $stream, null, true);
 
         if ($event !== null && $parentStyle) {
@@ -410,7 +450,9 @@ class AdminController
             }
         }
 
-        $this->messages->addMessage('success', 'Stream ajouté');
+        $this->messages->addMessage('success', $isAuthorized
+            ? 'Stream ajouté'
+            : 'Stream ajouté. Envoie le lien du bouton « Autoriser » à l\'association pour qu\'elle donne accès à ses dons.');
         return $this->redirectToRoute($request, $response, 'app_admin_index', [], ['tab' => 'streams']);
     }
 
@@ -434,6 +476,11 @@ class AdminController
     {
         $user = $request->getAttribute('user');
         $charityStream = $this->streamRepository->selectByUserAndGuid($user, $args['id']);
+        if (!$charityStream) {
+            $this->messages->addMessage('error', 'Tu n\'as pas accès ce stream');
+            return $this->redirectToRoute($request, $response, 'app_admin_index', [], ['tab' => 'streams']);
+        }
+
         $guid = $charityStream->guid;
 
         $donationGoalWidget = $this->widgetRepository->selectDonationWidgetByGuid($guid, null);
@@ -504,6 +551,11 @@ class AdminController
     {
         $user = $request->getAttribute('user');
         $charityStream = $this->streamRepository->selectByUserAndGuid($user, $args['id']);
+        if (!$charityStream) {
+            $this->messages->addMessage('error', 'Tu n\'as pas accès ce stream');
+            return $this->redirectToRoute($request, $response, 'app_admin_index', [], ['tab' => 'streams']);
+        }
+
         $guid = $charityStream->guid;
 
         $body = $request->getParsedBody();
@@ -699,6 +751,7 @@ class AdminController
         $continuationToken = null;
         if (!$charityStream->is_test_mode) {
             try {
+                $charityStream->assertAuthorized();
                 $result = $this->apiWrapper->getAllOrders(
                     $charityStream->organization_slug,
                     $charityStream->form_slug,
@@ -777,6 +830,7 @@ class AdminController
         // claimLiveRefresh garantit qu'un seul poll à la fois consomme le curseur.
         if (!$charityStream->is_test_mode && $this->streamRepository->claimLiveRefresh($charityStream, $this->cacheTtl)) {
             try {
+                $charityStream->assertAuthorized();
                 $result = $this->apiWrapper->getAllOrders(
                     $charityStream->organization_slug,
                     $charityStream->form_slug,
@@ -909,6 +963,7 @@ class AdminController
 
             // Stocker / mettre à jour les tokens
             $this->apiWrapper->storeOrUpdateToken($tokenData);
+            $this->userRepository->linkOrganization((int) $request->getAttribute('user')->id, $organizationSlug);
 
             // Récupérer les formulaires de don et de crowdfunding
             $forms = $this->apiWrapper->getOrganizationForms($organizationSlug, ['Donation', 'CrowdFunding']);

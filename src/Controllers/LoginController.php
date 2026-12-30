@@ -287,15 +287,30 @@ class LoginController
         return $this->redirectToRoute($request, $response, 'app_index');
     }
 
+    /** Ces pages sont écrites sans Twig : tout texte qui vient de l'extérieur y est échappé à la main. */
+    private function escape(mixed $text): string
+    {
+        return htmlspecialchars(is_scalar($text) ? (string) $text : '', ENT_QUOTES);
+    }
+
     /**
      * Redirige vers l'URL d'autorisation pour l'organisation donnée.
      * Si un token existe déjà et est encore valide, le rafraîchit et affiche un message.
+     * Un stream en attente passe toujours par la mire : c'est l'association qui l'autorise, pas son token.
      */
     public function redirectAuthPage(Request $request, Response $response): Response
     {
-        $organizationSlug = $request->getQueryParams()['organizationSlug'] ?? null;
+        $queryParams = $request->getQueryParams();
+        $organizationSlug = $queryParams['organizationSlug'] ?? null;
         if (!$organizationSlug) {
             throw new Exception("Erreur : OrganizationSlug introuvable");
+        }
+
+        $streamGuid = $queryParams['stream'] ?? null;
+        $stream = is_string($streamGuid) ? $this->streamRepository->selectByGuid($streamGuid) : null;
+        if ($stream && !$stream->is_authorized) {
+            $authorizationUrl = $this->apiWrapper->generateAuthorizationUrl($stream->organization_slug, null, $stream->guid);
+            return $response->withHeader('Location', $authorizationUrl)->withStatus(302);
         }
 
         $existingToken = $this->accessTokenRepository->selectBySlug($organizationSlug);
@@ -326,14 +341,19 @@ class LoginController
         $error = $queryParams['error'] ?? null;
 
         if ($error) {
-            $response->getBody()->write($queryParams['error_description'] ?? 'Erreur inconnue');
+            $response->getBody()->write($this->escape($queryParams['error_description'] ?? 'Erreur inconnue'));
             return $response;
         }
 
-        $state = $queryParams['state'];
-        $code = $queryParams['code'];
+        $state = $queryParams['state'] ?? null;
+        $code = $queryParams['code'] ?? null;
 
-        $authorizationCodeData = $this->authorizationCodeRepository->selectById($state);
+        $authorizationCodeData = $state && $code ? $this->authorizationCodeRepository->selectById($state) : null;
+        if (!$authorizationCodeData) {
+            $response->getBody()->write('Erreur : ce lien d\'autorisation est invalide. Relancez l\'autorisation depuis le lien reçu.');
+            return $response->withStatus(400);
+        }
+
         $tokenData = $this->apiWrapper->exchangeAuthorizationCode(
             $code,
             $authorizationCodeData->redirect_uri,
@@ -352,6 +372,21 @@ class LoginController
         $isNewToken = $this->accessTokenRepository->selectBySlug($tokenData['organization_slug']) === null;
         $this->apiWrapper->storeOrUpdateToken($tokenData);
 
+        $stream = null;
+        if ($authorizationCodeData->charity_stream_guid) {
+            $this->streamRepository->authorize($authorizationCodeData->charity_stream_guid, $tokenData['organization_slug']);
+            $stream = $this->streamRepository->selectByGuid($authorizationCodeData->charity_stream_guid);
+        }
+
+        // L'association n'aura pas à autoriser les prochains streams du même propriétaire
+        if ($stream?->is_authorized) {
+            foreach ($this->userRepository->selectAdmins($stream) as $admin) {
+                if ($admin['is_owner']) {
+                    $this->userRepository->linkOrganization((int) $admin['id'], $tokenData['organization_slug']);
+                }
+            }
+        }
+
         if ($isNewToken) {
             try {
                 $this->mailer->send(
@@ -367,7 +402,13 @@ class LoginController
             }
         }
 
-        $response->getBody()->write('Votre compte ' . $tokenData['organization_slug'] . ' a bien été lié à HelloAsso Stream, vous pouvez fermer cette page.');
+        $response->getBody()->write(
+            'Votre compte ' . $this->escape($tokenData['organization_slug']) . ' a bien été lié à HelloAsso Stream'
+            . ($stream?->is_authorized
+                ? ' et le stream « ' . $this->escape($stream->title) . ' » peut maintenant afficher ses dons. Son propriétaire pourra créer d\'autres streams pour votre association sans nouvelle autorisation. Vous'
+                : ', vous')
+            . ' pouvez fermer cette page.'
+        );
         return $response;
     }
 }
