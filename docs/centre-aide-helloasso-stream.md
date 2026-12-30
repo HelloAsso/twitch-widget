@@ -11,11 +11,11 @@ HelloAsso Stream permet à votre association d'organiser un live caritatif, seul
 
 ## 1. Créer votre espace Stream
 
-L'inscription est libre, vous n'avez pas de demande à faire.
+Vous n'avez pas de demande à faire : votre espace est créé automatiquement avec votre compte HelloAsso.
 
-1. Rendez-vous sur **[stream.helloasso.com](https://stream.helloasso.com/)** et cliquez sur **S'inscrire**.
-2. Renseignez votre email et un mot de passe (8 caractères minimum, avec une majuscule, une minuscule, un chiffre et un caractère spécial).
-3. Cliquez sur le lien reçu par email pour activer votre compte. Le lien est valable 1 heure.
+1. Rendez-vous sur **[stream.helloasso.com](https://stream.helloasso.com/)** et cliquez sur **Se connecter avec HelloAsso**.
+2. Connectez-vous avec votre compte HelloAsso, ou créez-le si vous n'en avez pas encore.
+3. Votre espace Stream est prêt. Si une association vous a déjà invité avec cette adresse email, vous retrouvez directement ses streams.
 
 💡 **Notre conseil** : configurez vos widgets et testez-les **au moins une semaine avant le live**. Vous aurez le temps de tout vérifier sereinement.
 

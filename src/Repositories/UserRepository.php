@@ -34,25 +34,6 @@ class UserRepository
     }
 
     /**
-     * Crée un utilisateur avec un mot de passe choisi et l'email non vérifié.
-     */
-    public function insertWithPassword(string $email, string $password): User
-    {
-        $stmt = $this->pdo->prepare('INSERT INTO ' . $this->prefix . 'users (email, password, email_verified) VALUES (:email, :password, 0)');
-        $stmt->execute([
-            ':email' => $email,
-            ':password' => password_hash($password, PASSWORD_DEFAULT),
-        ]);
-
-        $user = new User();
-        $user->id = $this->pdo->lastInsertId();
-        $user->email = $email;
-        $user->email_verified = 0;
-
-        return $user;
-    }
-
-    /**
      * Marque l'email d'un utilisateur comme vérifié.
      */
     public function verifyEmail(User $user): void

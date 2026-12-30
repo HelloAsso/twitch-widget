@@ -14,7 +14,7 @@ use Slim\Psr7\Response;
 use Slim\Views\Twig;
 
 /**
- * Pages publiques : un utilisateur connecté ne voit plus la mire de connexion ni l'inscription.
+ * Pages publiques : un utilisateur connecté ne voit plus la mire de connexion.
  */
 class HomeControllerTest extends TestCase
 {
@@ -61,29 +61,5 @@ class HomeControllerTest extends TestCase
 
         $this->assertSame(302, $response->getStatusCode());
         $this->assertSame('/admin', $response->getHeaderLine('Location'));
-    }
-
-    public function testRegisterRedirectsLoggedInUsersToTheDashboard(): void
-    {
-        $_SESSION['user'] = (object) ['id' => 1, 'email' => 'tresorier@asso.test'];
-        $this->view->expects($this->never())->method('render');
-
-        $response = $this->controller->register($this->request, new Response());
-
-        $this->assertSame(302, $response->getStatusCode());
-        $this->assertSame('/admin', $response->getHeaderLine('Location'));
-    }
-
-    public function testRegisterRendersTheFormForVisitors(): void
-    {
-        $this->messages->method('getMessages')->willReturn([]);
-        $this->view->expects($this->once())
-            ->method('render')
-            ->with($this->isInstanceOf(Response::class), 'register.html.twig', [])
-            ->willReturnArgument(0);
-
-        $response = $this->controller->register($this->request, new Response());
-
-        $this->assertSame(200, $response->getStatusCode());
     }
 }

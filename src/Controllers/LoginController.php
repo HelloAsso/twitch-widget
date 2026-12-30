@@ -67,46 +67,6 @@ class LoginController
     }
 
     /**
-     * Inscrit un nouvel utilisateur avec vérification par email.
-     */
-    public function register(Request $request, Response $response): Response
-    {
-        $data = $request->getParsedBody();
-        $email = trim($data['email'] ?? '');
-        $password = $data['password'] ?? '';
-        $passwordRepeat = $data['passwordRepeat'] ?? '';
-
-        // Validation email
-        if (!$email || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $this->messages->addMessage('register_error', 'Adresse email invalide.');
-            return $this->redirectToRoute($request, $response, 'app_register');
-        }
-
-        // Validation mot de passe
-        $passwordErrors = $this->validatePassword($password, $passwordRepeat);
-        if (!empty($passwordErrors)) {
-            $this->messages->addMessage('register_error', implode(' ', $passwordErrors));
-            return $this->redirectToRoute($request, $response, 'app_register');
-        }
-
-        // Vérifier si l'utilisateur existe déjà
-        $existing = $this->userRepository->select($email);
-        if ($existing) {
-            $this->messages->addMessage('register_error', 'Un compte avec cet email existe déjà.');
-            return $this->redirectToRoute($request, $response, 'app_register');
-        }
-
-        // Créer l'utilisateur (email non vérifié)
-        $user = $this->userRepository->insertWithPassword($email, $password);
-
-        // Envoyer l'email de vérification
-        $this->sendVerificationEmail($request, $user);
-
-        $this->messages->addMessage('register_success', true);
-        return $this->redirectToRoute($request, $response, 'app_index');
-    }
-
-    /**
      * Vérifie l'email via le token reçu par mail.
      */
     public function verifyEmail(Request $request, Response $response, array $args): Response
@@ -122,35 +82,6 @@ class LoginController
         }
 
         return $this->redirectToRoute($request, $response, 'app_index');
-    }
-
-    /**
-     * Valide les règles de mot de passe.
-     */
-    private function validatePassword(string $password, string $passwordRepeat): array
-    {
-        $errors = [];
-
-        if ($password !== $passwordRepeat) {
-            $errors[] = 'Les mots de passe ne correspondent pas.';
-        }
-        if (strlen($password) < 8) {
-            $errors[] = 'Le mot de passe doit contenir au moins 8 caractères.';
-        }
-        if (!preg_match('/[A-Z]/', $password)) {
-            $errors[] = 'Le mot de passe doit contenir au moins une majuscule.';
-        }
-        if (!preg_match('/[a-z]/', $password)) {
-            $errors[] = 'Le mot de passe doit contenir au moins une minuscule.';
-        }
-        if (!preg_match('/[0-9]/', $password)) {
-            $errors[] = 'Le mot de passe doit contenir au moins un chiffre.';
-        }
-        if (!preg_match('/[^A-Za-z0-9]/', $password)) {
-            $errors[] = 'Le mot de passe doit contenir au moins un caractère spécial.';
-        }
-
-        return $errors;
     }
 
     /**
