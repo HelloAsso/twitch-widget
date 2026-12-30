@@ -154,6 +154,8 @@ class WidgetController
      */
     private function fetchStreamPaymentsAmount(Stream $stream, array $cache): array
     {
+        $stream->assertAuthorized();
+
         // Cache d'avant le passage aux paiements : son montant venait des commandes, on repart de zéro
         if (!array_key_exists('payments_continuation_token', $cache)) {
             $cache['amount'] = 0;
@@ -181,6 +183,11 @@ class WidgetController
         $totalDonors = 0;
 
         foreach ($streams as $stream) {
+            // Un stream en attente d'autorisation ne doit pas bloquer le total de l'évènement
+            if (!$stream->is_authorized) {
+                continue;
+            }
+
             $streamCache = null;
 
             foreach ($cacheData['streams'] as &$cachedStream) {
@@ -580,6 +587,7 @@ class WidgetController
 
                 if (!$this->widgetRepository->isCacheFresh($cacheData, $this->cacheTtl)) {
                     try {
+                        $charityStream->assertAuthorized();
                         $result = $this->apiWrapper->getAllOrders(
                             $charityStream->organization_slug,
                             $charityStream->form_slug,
@@ -648,6 +656,7 @@ class WidgetController
                 ]);
             }
 
+            $charityStream->assertAuthorized();
             $result = $this->apiWrapper->getAllOrders(
                 $charityStream->organization_slug,
                 $charityStream->form_slug,
@@ -977,7 +986,9 @@ class WidgetController
             return $this->jsonError($response, 'Event ID manquant.', 400);
         }
 
-        $event = $this->eventRepository->selectByGuid($eventGuid);
+        // Seuls les admins de l'évènement peuvent simuler un don
+        $user = $request->getAttribute('user');
+        $event = $user instanceof User ? $this->eventRepository->selectByUserAndGuid($user, $eventGuid) : null;
         if (!$event) {
             return $this->jsonError($response, 'Event non trouvé.', 404);
         }

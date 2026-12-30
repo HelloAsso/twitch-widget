@@ -112,7 +112,7 @@ class StreamRepository
         return $stream ?: null;
     }
 
-    public function insert(string $form_slug, string $organization_slug, string $title, ?int $parent = null, string $form_type = 'Donation'): Stream
+    public function insert(string $form_slug, string $organization_slug, string $title, ?int $parent = null, string $form_type = 'Donation', bool $is_authorized = false): Stream
     {
         $guid = bin2hex(random_bytes(16));
         $form_slug = Stream::normalizeSlug($form_slug);
@@ -121,8 +121,8 @@ class StreamRepository
         $this->pdo->beginTransaction();
 
         try {
-            $query = 'INSERT INTO ' . $this->prefix . 'charity_stream (guid, form_slug, form_type, organization_slug, title, charity_event_id)
-                VALUES (:guid, :form_slug, :form_type, :organization_slug, :title, :charity_event_id)';
+            $query = 'INSERT INTO ' . $this->prefix . 'charity_stream (guid, form_slug, form_type, organization_slug, title, charity_event_id, is_authorized)
+                VALUES (:guid, :form_slug, :form_type, :organization_slug, :title, :charity_event_id, :is_authorized)';
             $stmt = $this->pdo->prepare($query);
             $stmt->execute([
                 ':guid' => $guid,
@@ -130,7 +130,8 @@ class StreamRepository
                 ':form_type' => $form_type,
                 ':organization_slug' => $organization_slug,
                 ':title' => $title,
-                ':charity_event_id' => $parent
+                ':charity_event_id' => $parent,
+                ':is_authorized' => (int) $is_authorized,
             ]);
 
             $id = $this->pdo->lastInsertId();
@@ -167,11 +168,26 @@ class StreamRepository
             $stream->form_type = $form_type;
             $stream->organization_slug = $organization_slug;
             $stream->title = $title;
+            $stream->is_authorized = (int) $is_authorized;
             return $stream;
         } catch (Exception $e) {
             $this->pdo->rollBack();
             throw $e;
         }
+    }
+
+    /**
+     * Autorise un stream à lire les dons de son association, qui vient de se connecter avec ce slug.
+     */
+    public function authorize(string $guid, string $organizationSlug): void
+    {
+        $stmt = $this->pdo->prepare('
+            UPDATE ' . $this->prefix . 'charity_stream
+            SET is_authorized = 1
+            WHERE guid = ?
+            AND organization_slug = ?
+        ');
+        $stmt->execute([$guid, $organizationSlug]);
     }
 
     public function updateEventLink(Stream $stream, ?int $eventId): void

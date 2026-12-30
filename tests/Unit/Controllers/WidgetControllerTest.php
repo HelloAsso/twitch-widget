@@ -617,6 +617,87 @@ class WidgetControllerTest extends TestCase
         $this->assertEquals(404, $result->getStatusCode());
     }
 
+    public function testSimulateEventDonationIsRefusedToUserWithoutRightOnEvent(): void
+    {
+        $event = new Event();
+        $event->guid = 'someone-else-event';
+        $event->is_test_mode = 1;
+        $this->eventRepository->method('selectByGuid')->willReturn($event);
+        $this->eventRepository->method('selectByUserAndGuid')->willReturn(null);
+        $this->eventRepository->expects($this->never())->method('update');
+
+        $request = (new ServerRequestFactory())
+            ->createServerRequest('POST', '/widget-event/someone-else-event/simulate')
+            ->withAttribute('user', new User())
+            ->withParsedBody(['amount' => 1000]);
+        $result = $this->controller->simulateEventDonation($request, new Response(), ['id' => 'someone-else-event']);
+
+        $this->assertEquals(404, $result->getStatusCode());
+    }
+
+    // =====================================================================
+    // Stream non autorisé par l'association : aucun don affiché
+    // =====================================================================
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['widgetAlertFetch'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['widgetDonationFetch'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['widgetStreamCardFetch'])]
+    public function testFetchDoesNotCallTheApiWhenStreamIsNotAuthorized(string $action): void
+    {
+        $stream = $this->buildStream('pending-guid');
+        $stream->is_authorized = 0;
+        $this->streamRepository->method('selectByGuid')->willReturn($stream);
+        $this->widgetRepository->method('isCacheFresh')->willReturn(false);
+        $this->apiWrapper->expects($this->never())->method('getAllOrders');
+        $this->apiWrapper->expects($this->never())->method('getAllPaymentsAmount');
+
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/fetch');
+        $result = $this->controller->$action($request, new Response(), ['id' => 'pending-guid']);
+
+        $this->assertGreaterThanOrEqual(400, $result->getStatusCode());
+        $this->assertStringNotContainsString('"donations"', (string) $result->getBody());
+    }
+
+    public function testAlertWidgetRenderDoesNotCallTheApiWhenStreamIsNotAuthorized(): void
+    {
+        $stream = $this->buildStream('pending-guid');
+        $stream->is_authorized = 0;
+        $widget = new WidgetAlert();
+        $this->widgetRepository->method('selectAlertWidgetByGuid')->willReturn($widget);
+        $this->widgetRepository->method('isCacheFresh')->willReturn(false);
+        $this->streamRepository->method('selectByGuid')->willReturn($stream);
+        $this->apiWrapper->expects($this->never())->method('getAllOrders');
+        $this->view->method('render')->willReturnArgument(0);
+
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/widget-stream-alert/pending-guid');
+        $this->controller->widgetAlert($request, new Response(), ['id' => 'pending-guid']);
+    }
+
+    public function testEventTotalSkipsStreamsThatAreNotAuthorized(): void
+    {
+        $event = new Event();
+        $event->id = 7;
+        $event->guid = 'event-guid';
+        $authorized = $this->buildStream('ok-guid');
+        $authorized->form_slug = 'form-ok';
+        $pending = $this->buildStream('pending-guid');
+        $pending->is_authorized = 0;
+
+        $this->eventRepository->method('selectByGuid')->willReturn($event);
+        $this->streamRepository->method('selectListByEvent')->willReturn([$pending, $authorized]);
+        $this->widgetRepository->method('isCacheFresh')->willReturn(false);
+        $this->goalRepository->method('selectAmountsByEventGuid')->willReturn([]);
+        $this->apiWrapper->expects($this->once())
+            ->method('getAllPaymentsAmount')
+            ->with('test-org', 'form-ok')
+            ->willReturn(['amount' => 5000, 'continuation_token' => null]);
+
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/widget-event/event-guid/fetch');
+        $result = $this->controller->widgetEventDonationFetch($request, new Response(), ['id' => 'event-guid']);
+
+        $this->assertSame(5000, json_decode((string) $result->getBody(), true)['amount']);
+    }
+
     // =====================================================================
     // Widget Donation (stream) — rendu (affichage)
     // =====================================================================
@@ -1318,6 +1399,7 @@ class WidgetControllerTest extends TestCase
         $stream->title = 'Stream ' . $guid;
         $stream->organization_slug = 'test-org';
         $stream->form_slug = 'test-form';
+        $stream->is_authorized = 1;
         return $stream;
     }
 

@@ -37,9 +37,9 @@ Depuis votre tableau de bord, cliquez sur **Ajouter un stream 🎮** et choisiss
 2. Renseignez le **slug de l'association**, c'est-à-dire ce qui suit `helloasso.com/associations/` dans l'adresse du formulaire.
 3. Renseignez le **slug du formulaire**, c'est-à-dire ce qui suit `/formulaires/don/` ou `/collectes/`.
 4. Donnez un titre au stream et cliquez sur **Créer le stream**.
-5. L'association doit ensuite **autoriser l'accès à ses dons**. Dans votre tableau de bord, copiez le lien du bouton 🔑 de votre stream et envoyez-le à un administrateur de l'association, qui devra se connecter à HelloAsso et valider.
+5. L'association doit ensuite **autoriser l'accès à ses dons**. Dans votre tableau de bord, copiez le lien du bouton 🔑 de votre stream et envoyez-le à un administrateur de l'association, qui devra se connecter à HelloAsso et valider. Cette étape n'est à faire qu'une fois par association : vos streams suivants pour elle sont autorisés automatiquement. En attendant, le stream s'affiche **« À autoriser »**.
 
-⚠️ Si **« Token invalide »** s'affiche à côté d'un stream, l'autorisation de l'association a expiré ou n'a pas encore été donnée. Cliquez sur 🔑 (ou envoyez le lien à l'association) pour la renouveler.
+⚠️ Si **« Token invalide »** s'affiche à côté d'un stream, l'autorisation de l'association a expiré. Cliquez sur 🔑 (ou envoyez le lien à l'association) pour la renouveler.
 
 ---
 

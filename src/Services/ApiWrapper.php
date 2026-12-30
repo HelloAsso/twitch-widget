@@ -432,7 +432,7 @@ class ApiWrapper
      * @param string|null $redirectUri URI de redirection personnalisée (utilise /validate_auth_page par défaut)
      * @return string
      */
-    public function generateAuthorizationUrl(?string $organizationSlug, ?string $redirectUri = null): string
+    public function generateAuthorizationUrl(?string $organizationSlug, ?string $redirectUri = null, ?string $streamGuid = null): string
     {
         $uniqueUUID = bin2hex(random_bytes(16));
         $pair = generatePair(128);
@@ -444,6 +444,7 @@ class ApiWrapper
         $authorizationCode->code_verifier = $codeVerifier;
         $authorizationCode->organization_slug = $organizationSlug;
         $authorizationCode->redirect_uri = $redirectUri;
+        $authorizationCode->charity_stream_guid = $streamGuid;
 
         $this->authorizationCodeRepository->insert($authorizationCode);
 

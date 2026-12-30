@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Exceptions\StreamNotAuthorizedException;
+
 class Stream implements HasRight
 {
     public $id;
@@ -21,6 +23,8 @@ class Stream implements HasRight
     public $live_cache_updated_at;
     /** Date de début de prise en compte des paiements (heure de Paris), null = tous les paiements. */
     public $start_date = null;
+    /** L'association a autorisé ce stream à lire ses dons. Son token seul ne suffit pas : il sert à tous ses streams. */
+    public $is_authorized = 0;
 
     public const TIMEZONE = 'Europe/Paris';
 
@@ -46,6 +50,18 @@ class Stream implements HasRight
         $segment = $this->form_type === 'CrowdFunding' ? 'collectes' : 'formulaires';
 
         return $haUrl . '/associations/' . $this->organization_slug . '/' . $segment . '/' . $this->form_slug;
+    }
+
+    /**
+     * À appeler avant toute lecture des dons du stream auprès de l'API HelloAsso.
+     *
+     * @throws StreamNotAuthorizedException
+     */
+    public function assertAuthorized(): void
+    {
+        if (!$this->is_authorized) {
+            throw new StreamNotAuthorizedException();
+        }
     }
 
     public function getStartDateTime(): ?\DateTimeImmutable

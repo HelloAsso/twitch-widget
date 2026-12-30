@@ -304,6 +304,173 @@ class AdminControllerTest extends TestCase
     }
 
     // =====================================================================
+    // Création d'un stream : accès aux dons de l'association
+    // =====================================================================
+
+    private const STREAM_FORM = ['title' => 'Live', 'form_slug' => 'don', 'organization_slug' => 'WWF-France'];
+
+    public function testNewStreamOnAnOrganizationTheUserDidNotConnectIsNotAuthorized(): void
+    {
+        // L'association est déjà connectée (par quelqu'un d'autre) : cela ne donne aucun droit à cet utilisateur
+        $this->accessTokenRepository->method('getValidOrganizationSlugs')->willReturn(['wwf-france']);
+        $this->userRepository->method('hasLinkedOrganization')->willReturn(false);
+
+        $this->expectStreamInsertedWithAuthorization(false);
+        $this->messages->expects($this->once())->method('addMessage')->with('success', $this->stringContains('Autoriser'));
+
+        $this->controller->newStream($this->liveRequest('POST', '/admin/stream', self::STREAM_FORM), new Response());
+    }
+
+    public function testNewStreamIsAuthorizedWhenTheUserAlreadyLinkedTheOrganization(): void
+    {
+        $this->userRepository->method('hasLinkedOrganization')->with(1, 'WWF-France')->willReturn(true);
+        $this->expectStreamInsertedWithAuthorization(true);
+
+        $this->controller->newStream($this->liveRequest('POST', '/admin/stream', self::STREAM_FORM), new Response());
+    }
+
+    public function testNewStreamCreatedByAHelloAssoAdminIsAuthorized(): void
+    {
+        $this->userRepository->method('findOrCreate')->with('streamer@example.org')->willReturn($this->buildUser('USER'));
+        $this->expectStreamInsertedWithAuthorization(true);
+
+        $request = $this->liveRequest('POST', '/admin/stream', self::STREAM_FORM + ['owner_email' => 'streamer@example.org'])
+            ->withAttribute('user', $this->buildUser('ADMIN'));
+        $this->controller->newStream($request, new Response());
+    }
+
+    public function testNewStreamNeverCreatesAnAccountForARegularUser(): void
+    {
+        $this->userRepository->expects($this->never())->method('findOrCreate');
+        $this->userRepository->expects($this->once())->method('insertRight')
+            ->with($this->callback(fn(User $owner) => $owner->id === 1), $this->anything(), null, true);
+
+        $this->controller->newStream(
+            $this->liveRequest('POST', '/admin/stream', self::STREAM_FORM + ['owner_email' => 'victime@example.org']),
+            new Response(),
+        );
+    }
+
+    /** @param array<string, mixed> $form */
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalidStreamForms')]
+    public function testNewStreamRefusesAnIncompleteForm(array $form): void
+    {
+        $this->streamRepository->expects($this->never())->method('insert');
+        $this->messages->expects($this->once())->method('addMessage')->with('error', $this->anything());
+
+        $result = $this->controller->newStream($this->liveRequest('POST', '/admin/stream', $form), new Response());
+
+        $this->assertSame(302, $result->getStatusCode());
+    }
+
+    public static function invalidStreamForms(): array
+    {
+        return [
+            'titre absent' => [['form_slug' => 'foo-r2', 'organization_slug' => 'bar-r2']],
+            'titre vide' => [['title' => ' '] + self::STREAM_FORM],
+            'titre trop long' => [['title' => str_repeat('a', 501)] + self::STREAM_FORM],
+            'association en tableau' => [['organization_slug' => ['wwf']] + self::STREAM_FORM],
+        ];
+    }
+
+    public function testOrganizationConnectedThroughTheMireIsLinkedToTheUser(): void
+    {
+        $code = new \App\Models\AuthorizationCode();
+        $code->redirect_uri = 'https://stream.test/admin/stream/auth-callback';
+        $code->code_verifier = 'verifier';
+        $this->authorizationCodeRepository->method('selectById')->willReturn($code);
+        $this->apiWrapper->method('exchangeAuthorizationCode')->willReturn(['organization_slug' => 'WWF-France']);
+        $this->apiWrapper->method('getOrganizationForms')->willReturn([]);
+        $this->userRepository->expects($this->once())->method('linkOrganization')->with(1, 'WWF-France');
+
+        $this->controller->streamAuthCallback(
+            $this->liveRequest('GET', '/admin/stream/auth-callback', [], ['state' => 's', 'code' => 'c']),
+            new Response(),
+        );
+    }
+
+    public function testRefusedMireLinksNothing(): void
+    {
+        $this->userRepository->expects($this->never())->method('linkOrganization');
+        $this->authorizationCodeRepository->method('selectById')->willReturn(null);
+        $this->apiWrapper->expects($this->never())->method('exchangeAuthorizationCode');
+
+        $this->controller->streamAuthCallback(
+            $this->liveRequest('GET', '/admin/stream/auth-callback', [], ['state' => 's', 'code' => 'c']),
+            new Response(),
+        );
+    }
+
+    private function expectStreamInsertedWithAuthorization(bool $isAuthorized): void
+    {
+        $this->streamRepository->expects($this->once())
+            ->method('insert')
+            ->with('don', 'WWF-France', 'Live', null, 'Donation', $isAuthorized)
+            ->willReturn($this->buildStream('new'));
+    }
+
+    // =====================================================================
+    // Évènement ou stream d'un autre utilisateur : retour au tableau de bord
+    // =====================================================================
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['editEvent'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['editEventPost'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['editStream'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['editStreamPost'])]
+    public function testEditingSomeoneElsesItemRedirectsToDashboard(string $action): void
+    {
+        $this->eventRepository->method('selectByUserAndGuid')->willReturn(null);
+        $this->streamRepository->method('selectByUserAndGuid')->willReturn(null);
+        $this->widgetRepository->expects($this->never())->method($this->anything());
+        $this->messages->expects($this->once())->method('addMessage')->with('error', $this->anything());
+
+        $result = $this->controller->$action(
+            $this->liveRequest('POST', '/admin/x/edit', ['save_card_widget' => '1', 'save_donation_goal' => '1']),
+            new Response(),
+            ['id' => 'guid'],
+        );
+
+        $this->assertSame(302, $result->getStatusCode());
+        $this->assertStringStartsWith('/admin', $result->getHeaderLine('Location'));
+    }
+
+    public function testNewEventRefusesAMissingTitle(): void
+    {
+        $this->eventRepository->expects($this->never())->method('insert');
+        $this->messages->expects($this->once())->method('addMessage')->with('error', $this->anything());
+
+        $this->controller->newEvent($this->liveRequest('POST', '/admin/event', ['title' => ' ']), new Response());
+    }
+
+    // =====================================================================
+    // Stream non autorisé : aucun appel à l'API HelloAsso
+    // =====================================================================
+
+    public function testStartLiveIsRefusedWhenStreamIsNotAuthorized(): void
+    {
+        $stream = $this->liveStream(null);
+        $stream->is_authorized = 0;
+        $this->streamRepository->method('selectByUserAndGuid')->willReturn($stream);
+        $this->apiWrapper->expects($this->never())->method('getAllOrders');
+        $this->streamRepository->expects($this->never())->method('update');
+        $this->messages->expects($this->once())->method('addMessage')->with('error', $this->stringContains('autorisé'));
+
+        $this->controller->startLive($this->liveRequest('POST', '/admin/stream/guid-live/live/start'), new Response(), ['id' => 'guid-live']);
+    }
+
+    public function testLiveFetchDoesNotCallTheApiWhenStreamIsNotAuthorized(): void
+    {
+        // Live démarré en mode test, puis mode test coupé
+        $stream = $this->liveStream();
+        $stream->is_authorized = 0;
+        $this->streamRepository->method('selectByUserAndGuid')->willReturn($stream);
+        $this->streamRepository->method('claimLiveRefresh')->willReturn(true);
+        $this->apiWrapper->expects($this->never())->method('getAllOrders');
+
+        $this->controller->liveFetch($this->liveRequest('GET', '/admin/stream/guid-live/live/fetch'), new Response(), ['id' => 'guid-live']);
+    }
+
+    // =====================================================================
     // Vue Live : affichage
     // =====================================================================
 
@@ -800,6 +967,7 @@ class AdminControllerTest extends TestCase
         $stream->title = 'Test Stream ' . $guid;
         $stream->organization_slug = 'test-org';
         $stream->form_slug = 'test-form';
+        $stream->is_authorized = 1;
         return $stream;
     }
 

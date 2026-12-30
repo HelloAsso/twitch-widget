@@ -79,6 +79,9 @@ $container->set(UserRepository::class, function ($c) {
     return new UserRepository($c->get(PDO::class), $_SERVER['DBPREFIX']);
 });
 
+$container->set(AuthMiddleware::class, fn ($c) => new AuthMiddleware($c->get(UserRepository::class)));
+$container->set(AuthAdminMiddleware::class, fn ($c) => new AuthAdminMiddleware($c->get(UserRepository::class)));
+
 $container->set(WidgetRepository::class, function ($c) {
     return new WidgetRepository($c->get(PDO::class), $_SERVER['DBPREFIX']);
 });
@@ -235,30 +238,30 @@ $app->get('/auth/keycloak/callback', [KeycloakLoginController::class, 'callback'
 $app->post('/login', [LoginController::class, 'login'])->setName('app_login');
 $app->post('/register', [LoginController::class, 'register'])->setName('app_register_post');
 $app->get('/verify-email/{token}', [LoginController::class, 'verifyEmail'])->setName('app_verify_email');
-$app->get('/logout', [LoginController::class, 'logout'])->add(new AuthMiddleware())->setName('app_logout');
+$app->get('/logout', [LoginController::class, 'logout'])->add(AuthMiddleware::class)->setName('app_logout');
 $app->post('/forgot_password', [LoginController::class, 'forgotPassword'])->setName('app_forgot_password_post');
 $app->post('/reset_password', [LoginController::class, 'resetPassword'])->setName('app_reset_password_post');
 $app->get('/redirect_auth_page', [LoginController::class, 'redirectAuthPage'])->setName('app_redirect_auth_page');
 $app->get('/validate_auth_page', [LoginController::class, 'validateAuthPage'])->setName('app_validate_auth_page');
 
-$app->get('/admin', [AdminController::class, 'index'])->add(new AuthMiddleware())->setName('app_admin_index');
-$app->post('/admin/user', [AdminController::class, 'newUser'])->add(new AuthAdminMiddleware())->setName('app_user_new');
-$app->post('/admin/user/{id}/delete', [AdminController::class, 'deleteUser'])->add(new AuthAdminMiddleware())->setName('app_user_delete');
-$app->post('/admin/event', [AdminController::class, 'newEvent'])->add(new AuthMiddleware())->setName('app_event_new');
-$app->post('/admin/event/{id}/delete', [AdminController::class, 'deleteEvent'])->add(new AuthMiddleware())->setName('app_event_delete');
-$app->get('/admin/event/{id}/edit', [AdminController::class, 'editEvent'])->add(new AuthMiddleware())->setName('app_event_edit');
-$app->post('/admin/event/{id}/edit', [AdminController::class, 'editEventPost'])->add(new AuthMiddleware())->setName('app_event_edit_post');
-$app->post('/admin/stream', [AdminController::class, 'newStream'])->add(new AuthMiddleware())->setName('app_stream_new');
-$app->get('/admin/stream/init-auth', [AdminController::class, 'initStreamAuth'])->add(new AuthMiddleware())->setName('app_stream_init_auth');
-$app->get('/admin/stream/auth-callback', [AdminController::class, 'streamAuthCallback'])->setName('app_stream_auth_callback');
-$app->post('/admin/stream/{id}/delete', [AdminController::class, 'deleteStream'])->add(new AuthMiddleware())->setName('app_stream_delete');
-$app->get('/admin/stream/{id}/edit', [AdminController::class, 'editStream'])->add(new AuthMiddleware())->setName('app_stream_edit');
-$app->post('/admin/stream/{id}/edit', [AdminController::class, 'editStreamPost'])->add(new AuthMiddleware())->setName('app_stream_edit_post');
-$app->get('/admin/stream/{id}/live', [AdminController::class, 'liveView'])->add(new AuthMiddleware())->setName('app_stream_live');
-$app->post('/admin/stream/{id}/live/start', [AdminController::class, 'startLive'])->add(new AuthMiddleware())->setName('app_stream_live_start');
-$app->post('/admin/stream/{id}/live/stop', [AdminController::class, 'stopLive'])->add(new AuthMiddleware())->setName('app_stream_live_stop');
-$app->get('/admin/stream/{id}/live/fetch', [AdminController::class, 'liveFetch'])->add(new AuthMiddleware())->setName('app_stream_live_fetch');
-$app->get('/admin/stream/{id}/live/history', [AdminController::class, 'liveHistory'])->add(new AuthMiddleware())->setName('app_stream_live_history');
+$app->get('/admin', [AdminController::class, 'index'])->add(AuthMiddleware::class)->setName('app_admin_index');
+$app->post('/admin/user', [AdminController::class, 'newUser'])->add(AuthAdminMiddleware::class)->setName('app_user_new');
+$app->post('/admin/user/{id}/delete', [AdminController::class, 'deleteUser'])->add(AuthAdminMiddleware::class)->setName('app_user_delete');
+$app->post('/admin/event', [AdminController::class, 'newEvent'])->add(AuthMiddleware::class)->setName('app_event_new');
+$app->post('/admin/event/{id}/delete', [AdminController::class, 'deleteEvent'])->add(AuthMiddleware::class)->setName('app_event_delete');
+$app->get('/admin/event/{id}/edit', [AdminController::class, 'editEvent'])->add(AuthMiddleware::class)->setName('app_event_edit');
+$app->post('/admin/event/{id}/edit', [AdminController::class, 'editEventPost'])->add(AuthMiddleware::class)->setName('app_event_edit_post');
+$app->post('/admin/stream', [AdminController::class, 'newStream'])->add(AuthMiddleware::class)->setName('app_stream_new');
+$app->get('/admin/stream/init-auth', [AdminController::class, 'initStreamAuth'])->add(AuthMiddleware::class)->setName('app_stream_init_auth');
+$app->get('/admin/stream/auth-callback', [AdminController::class, 'streamAuthCallback'])->add(AuthMiddleware::class)->setName('app_stream_auth_callback');
+$app->post('/admin/stream/{id}/delete', [AdminController::class, 'deleteStream'])->add(AuthMiddleware::class)->setName('app_stream_delete');
+$app->get('/admin/stream/{id}/edit', [AdminController::class, 'editStream'])->add(AuthMiddleware::class)->setName('app_stream_edit');
+$app->post('/admin/stream/{id}/edit', [AdminController::class, 'editStreamPost'])->add(AuthMiddleware::class)->setName('app_stream_edit_post');
+$app->get('/admin/stream/{id}/live', [AdminController::class, 'liveView'])->add(AuthMiddleware::class)->setName('app_stream_live');
+$app->post('/admin/stream/{id}/live/start', [AdminController::class, 'startLive'])->add(AuthMiddleware::class)->setName('app_stream_live_start');
+$app->post('/admin/stream/{id}/live/stop', [AdminController::class, 'stopLive'])->add(AuthMiddleware::class)->setName('app_stream_live_stop');
+$app->get('/admin/stream/{id}/live/fetch', [AdminController::class, 'liveFetch'])->add(AuthMiddleware::class)->setName('app_stream_live_fetch');
+$app->get('/admin/stream/{id}/live/history', [AdminController::class, 'liveHistory'])->add(AuthMiddleware::class)->setName('app_stream_live_history');
 
 $app->post('/api/stream', [ApiController::class, 'new'])->add(new AuthApiMiddleware())->setName('app_api_stream_new');
 
@@ -273,7 +276,7 @@ $app->get('/widget-stream-card/{id}/fetch', [WidgetController::class, 'widgetStr
 $app->get('/widget-event-card/{id}', [WidgetController::class, 'widgetEventCard'])->setName('app_event_widget_card');
 $app->get('/widget-event-card/{id}/fetch', [WidgetController::class, 'widgetEventCardFetch'])->setName('app_event_widget_card_fetch');
 
-$app->post('/widget-stream/{id}/simulate', [WidgetController::class, 'simulateStreamDonation'])->add(new AuthMiddleware())->setName('app_stream_simulate_donation');
-$app->post('/widget-event/{id}/simulate', [WidgetController::class, 'simulateEventDonation'])->add(new AuthMiddleware())->setName('app_event_simulate_donation');
+$app->post('/widget-stream/{id}/simulate', [WidgetController::class, 'simulateStreamDonation'])->add(AuthMiddleware::class)->setName('app_stream_simulate_donation');
+$app->post('/widget-event/{id}/simulate', [WidgetController::class, 'simulateEventDonation'])->add(AuthMiddleware::class)->setName('app_event_simulate_donation');
 
 $app->run();
