@@ -15,6 +15,9 @@ class WidgetRepository
     /** Âge au-delà duquel un don simulé (mode test) est purgé. */
     private const TEST_ALERT_DONATION_RETENTION = 'PT1H';
 
+    /** Valeur maximale d'une colonne INT : au-delà, MySQL refuse la mise à jour. */
+    private const MAX_INT = 2147483647;
+
     public function __construct(
         private PDO $pdo,
         private string $prefix
@@ -404,8 +407,8 @@ class WidgetRepository
         $this->pdo->beginTransaction();
 
         try {
-            $startAmountCents = (int) round(max(0, (float) ($data['card_start_amount'] ?? 0)) * 100);
-            $startDonors = max(0, (int) ($data['card_start_donors'] ?? 0));
+            $startAmountCents = (int) round(min(max(0, (float) ($data['card_start_amount'] ?? 0)) * 100, self::MAX_INT));
+            $startDonors = min(max(0, (int) ($data['card_start_donors'] ?? 0)), self::MAX_INT);
 
             $stmt = $this->pdo->prepare('
                 UPDATE ' . $this->prefix . 'widget_card

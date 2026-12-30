@@ -28,13 +28,14 @@ class AuthorizationCodeRepository
 
     public function insert(AuthorizationCode $authorizationCode): AuthorizationCode
     {
-        $stmt = $this->pdo->prepare("INSERT INTO `{$this->prefix}authorization_code` (id, code_verifier, organization_slug, redirect_uri) 
-        VALUES (:id, :code_verifier, :organization_slug, :redirect_uri)");
+        $stmt = $this->pdo->prepare("INSERT INTO `{$this->prefix}authorization_code` (id, code_verifier, organization_slug, redirect_uri, charity_stream_guid) 
+        VALUES (:id, :code_verifier, :organization_slug, :redirect_uri, :charity_stream_guid)");
         $stmt->execute([
             'id' => $authorizationCode->id,
             'code_verifier' => $authorizationCode->code_verifier,
             'organization_slug' => $authorizationCode->organization_slug,
-            'redirect_uri' => $authorizationCode->redirect_uri
+            'redirect_uri' => $authorizationCode->redirect_uri,
+            'charity_stream_guid' => $authorizationCode->charity_stream_guid,
         ]);
 
         return $authorizationCode;

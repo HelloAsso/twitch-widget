@@ -107,6 +107,7 @@ Deux méthodes sont proposées :
    - Le **slug du formulaire de don** (la partie après `/formulaires/don/`).
    - Un **titre** pour le stream.
 3. Validez.
+4. Le stream s'affiche **« À autoriser »** : envoyez le lien du bouton **Autoriser** à un administrateur de l'association, qui se connecte à HelloAsso et valide. Cette étape n'est à faire qu'une fois par association : vos streams suivants pour elle sont autorisés automatiquement.
 
 ### Options à la création
 

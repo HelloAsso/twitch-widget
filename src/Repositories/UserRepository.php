@@ -75,6 +75,46 @@ class UserRepository
         ]);
     }
 
+    /**
+     * L'association a donné accès à ses dons à cet utilisateur : elle s'est connectée depuis son compte,
+     * ou elle a autorisé un de ses streams.
+     */
+    public function hasLinkedOrganization(int $userId, string $organizationSlug): bool
+    {
+        $stmt = $this->pdo->prepare('
+            SELECT 1 FROM ' . $this->prefix . 'user_organization
+            WHERE id_user = ? AND organization_slug = ?
+        ');
+        $stmt->execute([$userId, strtolower($organizationSlug)]);
+        return (bool) $stmt->fetch();
+    }
+
+    /**
+     * Lie l'utilisateur à l'association et autorise ses streams en attente pour elle.
+     * À appeler seulement quand l'association vient de prouver son accord (mire HelloAsso ou admin HelloAsso).
+     */
+    public function linkOrganization(int $userId, string $organizationSlug): void
+    {
+        if (!$this->hasLinkedOrganization($userId, $organizationSlug)) {
+            $stmt = $this->pdo->prepare('
+                INSERT INTO ' . $this->prefix . 'user_organization (id_user, organization_slug) VALUES (?, ?)
+            ');
+            $stmt->execute([$userId, strtolower($organizationSlug)]);
+        }
+
+        $stmt = $this->pdo->prepare('
+            UPDATE ' . $this->prefix . 'charity_stream
+            SET is_authorized = 1
+            WHERE is_authorized = 0
+            AND LOWER(organization_slug) = ?
+            AND id IN (
+                SELECT id_charity_stream FROM ' . $this->prefix . 'user_right
+                WHERE id_user = ? AND is_owner = 1 AND id_charity_stream IS NOT NULL
+            )
+        ');
+        $stmt->execute([strtolower($organizationSlug), $userId]);
+    }
+
     public function selectAdmins(HasRight $entity): array
     {
         $col = $entity->getRightColumn();

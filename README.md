@@ -195,7 +195,7 @@ twitch-widget/
 - **Mailer / BrevoMailer:** Transactional emails (`Mailer` interface, sent through the Brevo API)
 
 #### Middlewares (`src/Middlewares/`)
-- **AuthMiddleware:** Session-based authentication
+- **AuthMiddleware:** Session-based authentication (the user is read again from the database on every request)
 - **AuthAdminMiddleware:** Admin role verification
 - **AuthApiMiddleware:** API authentication
 
